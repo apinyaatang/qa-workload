@@ -104,6 +104,8 @@ export interface PrevProgress {
   baPercent: number | null
   testingPercent: number | null
   donePercent: number | null
+  itemsTotal: number | null
+  waitDeployCount: number | null
   syncedAt: string
 }
 
@@ -172,7 +174,7 @@ export const epicDb = {
     for (let from = 0; from < 50_000; from += PAGE) {
       const { data, error } = await (supabase as any)
         .from('epic_progress')
-        .select('epic_no, dev_percent, ba_percent, testing_percent, done_percent, synced_at')
+        .select('epic_no, dev_percent, ba_percent, testing_percent, done_percent, items_total, wait_deploy_count, synced_at')
         .lt('synced_at', todayStart)
         .order('synced_at', { ascending: false })
         .range(from, from + PAGE - 1)
@@ -183,6 +185,7 @@ export const epicDb = {
         out.set(r.epic_no, {
           devPercent: num(r.dev_percent), baPercent: num(r.ba_percent),
           testingPercent: num(r.testing_percent), donePercent: num(r.done_percent),
+          itemsTotal: num(r.items_total), waitDeployCount: num(r.wait_deploy_count),
           syncedAt: r.synced_at,
         })
       }

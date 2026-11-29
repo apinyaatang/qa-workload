@@ -7,6 +7,7 @@ import { buildEmployeeMap, resolveEmployee } from '../../utils/staffCsvParser'
 import { addWorkingDaysH, getWorkingDaysRange } from '../../utils/workingDayUtils'
 import { WORKLOAD_COLORS, type QaWorkloadStatus } from '../../utils/qaWorkloadCalc'
 import StatCard from './StatCard'
+import TeamEpicProgress from './TeamEpicProgress'
 import { Users, AlertTriangle, TrendingUp, Clock, Loader2 } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -187,6 +188,11 @@ export default function TeamDashboard() {
         </div>
         <p className="text-xs text-gray-400 dark:text-slate-500">{todayStr}</p>
       </div>
+
+      {/* Progress รายคน + Workload สัปดาห์นี้ จาก Epic (ADO) */}
+      <TeamEpicProgress />
+
+      <h2 className="pt-2 text-base font-semibold text-gray-800 dark:text-slate-100 border-t border-gray-200 dark:border-slate-700">Workload จาก Iteration Planning</h2>
 
       {loading ? (
         <div className="flex items-center justify-center py-24 gap-3 text-gray-400 dark:text-slate-500">
