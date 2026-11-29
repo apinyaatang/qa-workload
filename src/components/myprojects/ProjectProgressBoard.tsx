@@ -6,7 +6,7 @@ import { isEpicTableEpic, stripBuzzebees } from '../../utils/epicMapping'
 import { localIsoDate } from '../../utils/epicDateTone'
 import {
   epicStageCounts, stagePercents, hasPartialArchived, epicStagnation, groupByProject,
-  type ProgressSnapshot, type Stagnation, type StagePercents, type ProjectGroup,
+  type ProgressSnapshot, type Stagnation, type StagePercents, type StageCounts, type ProjectGroup,
 } from '../../utils/projectProgress'
 import { ADO_CONFIG_KEY, type AzureDevOpsConfig, type Epic } from '../../types/epic'
 
@@ -61,13 +61,13 @@ function StagnantMark({ tip, count }: { tip: string; count?: number }) {
 
 function StageBars({ pct }: { pct: StagePercents | null }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid gap-1">
       {STAGES.map(s => {
         const v = pct?.[s.key] ?? null
         return (
-          <div key={s.key} className="grid grid-cols-[108px_minmax(0,1fr)_40px] items-center gap-2 text-xs">
+          <div key={s.key} className="grid grid-cols-[104px_minmax(0,1fr)_38px] items-center gap-2 text-[11px]">
             <span className="text-gray-500 dark:text-slate-400 truncate">{s.label}</span>
-            <div className="h-2 rounded-full bg-gray-100 dark:bg-slate-700 overflow-hidden">
+            <div className="h-1.5 rounded-full bg-gray-100 dark:bg-slate-700 overflow-hidden">
               {v != null && <div className={`h-full rounded-full ${s.bar}`} style={{ width: `${v}%` }} />}
             </div>
             <span className="text-right tabular-nums font-medium text-gray-700 dark:text-slate-200">{v == null ? '—' : `${v}%`}</span>
@@ -78,47 +78,73 @@ function StageBars({ pct }: { pct: StagePercents | null }) {
   )
 }
 
-function EpicRows({ epics, stagnation }: { epics: Epic[]; stagnation: Map<number, Stagnation> }) {
+/** แถบเดียวแสดงสัดส่วนงานของ Epic แยกตาม Stage (ค้าง Dev = งานที่ยังอยู่ที่ Dev) */
+const DIST: { key: keyof Omit<StageCounts, 'total'>; label: string; bar: string }[] = [
+  { key: 'newCount',    label: 'New',             bar: 'bg-slate-400' },
+  { key: 'dev',         label: 'ค้าง Dev',        bar: 'bg-indigo-500' },
+  { key: 'test',        label: 'Test',            bar: 'bg-sky-500' },
+  { key: 'waitConfirm', label: 'Waiting confirm', bar: 'bg-fuchsia-500' },
+  { key: 'done',        label: 'Done',            bar: 'bg-emerald-500' },
+]
+
+function DistBar({ c }: { c: StageCounts | null }) {
+  if (!c || c.total <= 0) return <div className="h-2 rounded-full bg-gray-100 dark:bg-slate-700" title="ยังไม่มีงาน" />
+  const tip = DIST.map(d => `${d.label} ${c[d.key]}`).join(' · ')
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-xs">
-        <thead>
-          <tr className="text-gray-400 dark:text-slate-500 border-b border-gray-100 dark:border-slate-700">
-            <th className="text-left font-medium py-2 pr-2 w-[120px]">Epic No</th>
-            <th className="text-left font-medium py-2 pr-2">Epic</th>
-            <th className="text-right font-medium py-2 px-2 w-[60px]">งาน</th>
-            {STAGES.map(s => <th key={s.key} className="text-right font-medium py-2 px-2 w-[88px] whitespace-nowrap">{s.label}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {epics.map(e => {
-            const c = epicStageCounts(e)
-            const p = c ? stagePercents(c) : null
-            const st = stagnation.get(e.epicNo)
-            const url = adoItemUrl(e.epicNo)
-            return (
-              <tr key={e.id} className="border-b border-gray-50 dark:border-slate-700/60 last:border-0">
-                <td className="py-2 pr-2 font-mono whitespace-nowrap">
-                  {url
-                    ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">{e.epicNo}</a>
-                    : <span className="text-blue-700 dark:text-blue-300">{e.epicNo}</span>}
-                  {hasPartialArchived(e) && <span className="ml-1.5"><PartialArchivedMark /></span>}
-                  {st && <span className="ml-1.5"><StagnantMark tip={stagnantTip(st)} /></span>}
-                </td>
-                <td className="py-2 pr-2 text-gray-700 dark:text-slate-200">
-                  <span className="block truncate max-w-[320px]" title={e.feature}>{e.feature || '—'}</span>
-                </td>
-                <td className="py-2 px-2 text-right tabular-nums text-gray-600 dark:text-slate-300">{c ? c.total : '—'}</td>
-                {STAGES.map(s => (
-                  <td key={s.key} className="py-2 px-2 text-right tabular-nums text-gray-700 dark:text-slate-200">
-                    {p ? `${p[s.key]}%` : '—'}
-                  </td>
-                ))}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+    <div className="flex h-2 rounded-full overflow-hidden bg-gray-200 dark:bg-slate-600" title={tip}>
+      {DIST.map(d => c[d.key] > 0 && (
+        <span key={d.key} className={d.bar} style={{ width: `${(c[d.key] / c.total) * 100}%` }} />
+      ))}
+    </div>
+  )
+}
+
+function EpicLink({ e }: { e: Epic }) {
+  const url = adoItemUrl(e.epicNo)
+  return url
+    ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={ev => ev.stopPropagation()} className="font-mono text-blue-600 dark:text-blue-400 hover:underline">{e.epicNo}</a>
+    : <span className="font-mono text-blue-700 dark:text-blue-300">{e.epicNo}</span>
+}
+
+function EpicMarks({ e, st }: { e: Epic; st?: Stagnation }) {
+  return (
+    <>
+      {hasPartialArchived(e) && <PartialArchivedMark />}
+      {st && <StagnantMark tip={stagnantTip(st)} />}
+    </>
+  )
+}
+
+/** มุมมองย่อ: 1 บรรทัด / Epic พร้อมแถบสัดส่วนงาน */
+function EpicSummaryRow({ e, st }: { e: Epic; st?: Stagnation }) {
+  const c = epicStageCounts(e)
+  const p = c ? stagePercents(c) : null
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_44px] items-center gap-3 py-1.5 text-xs">
+      <div className="flex items-center gap-1.5 min-w-0">
+        <EpicLink e={e} />
+        <span className="truncate text-gray-700 dark:text-slate-200" title={e.feature}>{e.feature || '—'}</span>
+        <EpicMarks e={e} st={st} />
+      </div>
+      <DistBar c={c} />
+      <span className="text-right tabular-nums text-gray-600 dark:text-slate-300" title="Done %">{p ? `${p.donePct}%` : '—'}</span>
+    </div>
+  )
+}
+
+/** มุมมองละเอียด: แถบ % ทั้ง 5 Stage ของแต่ละ Epic */
+function EpicDetail({ e, st }: { e: Epic; st?: Stagnation }) {
+  const c = epicStageCounts(e)
+  const p = c ? stagePercents(c) : null
+  return (
+    <div className="rounded-lg border border-gray-100 dark:border-slate-700 bg-gray-50/60 dark:bg-slate-900/40 p-3 grid gap-2">
+      <div className="flex items-center gap-1.5 min-w-0 text-xs">
+        <EpicLink e={e} />
+        <span className="truncate font-medium text-gray-800 dark:text-slate-100" title={e.feature}>{e.feature || '—'}</span>
+        <EpicMarks e={e} st={st} />
+        <span className="ml-auto shrink-0 text-gray-400 dark:text-slate-500">{c ? `${c.total} งาน` : 'ยังไม่ Sync'}</span>
+      </div>
+      <StageBars pct={p} />
     </div>
   )
 }
@@ -127,28 +153,26 @@ function ProjectCard({ g, open, onToggle, stagnation }: {
   g: ProjectGroup; open: boolean; onToggle: () => void; stagnation: Map<number, Stagnation>
 }) {
   return (
-    <div className="bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl shadow-sm">
-      <button onClick={onToggle} className="w-full text-left p-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] md:items-center">
-        <div className="flex items-start gap-2 min-w-0">
-          {open
-            ? <ChevronDown size={16} className="mt-0.5 shrink-0 text-gray-400" />
-            : <ChevronRight size={16} className="mt-0.5 shrink-0 text-gray-400" />}
-          <div className="min-w-0">
-            <div className="font-semibold text-sm text-gray-900 dark:text-white truncate" title={g.project}>{stripBuzzebees(g.project) || g.project}</div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-slate-400">
-              <span>{g.epics.length} Epic · {g.counts.total} งาน</span>
-              {g.partialArchivedCount > 0 && <PartialArchivedMark count={g.partialArchivedCount} />}
-              {g.stagnantCount > 0 && <StagnantMark tip={`${g.stagnantCount} Epic progress ไม่ขยับ ≥ 2 วันทำการ`} count={g.stagnantCount} />}
-            </div>
+    <div className="bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden">
+      <button onClick={onToggle} className="w-full text-left px-4 pt-3 pb-2 flex items-start gap-2 hover:bg-gray-50/70 dark:hover:bg-slate-700/40">
+        {open
+          ? <ChevronDown size={16} className="mt-0.5 shrink-0 text-gray-400" />
+          : <ChevronRight size={16} className="mt-0.5 shrink-0 text-gray-400" />}
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold text-sm text-gray-900 dark:text-white truncate" title={g.project}>{stripBuzzebees(g.project) || g.project}</div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-slate-400">
+            <span>{g.epics.length} Epic · {g.counts.total} งาน</span>
+            {g.partialArchivedCount > 0 && <PartialArchivedMark count={g.partialArchivedCount} />}
+            {g.stagnantCount > 0 && <StagnantMark tip={`${g.stagnantCount} Epic progress ไม่ขยับ ≥ 2 วันทำการ`} count={g.stagnantCount} />}
           </div>
         </div>
-        <StageBars pct={g.percents} />
+        <span className="shrink-0 text-[11px] text-gray-400 dark:text-slate-500 mt-0.5">{open ? 'ซ่อน' : 'ดูรายละเอียด'}</span>
       </button>
-      {open && (
-        <div className="px-4 pb-3 border-t border-gray-100 dark:border-slate-700">
-          <EpicRows epics={g.epics} stagnation={stagnation} />
-        </div>
-      )}
+      <div className="px-4 pb-3">
+        {open
+          ? <div className="grid gap-2 pt-1">{g.epics.map(e => <EpicDetail key={e.id} e={e} st={stagnation.get(e.epicNo)} />)}</div>
+          : <div className="divide-y divide-gray-50 dark:divide-slate-700/60">{g.epics.map(e => <EpicSummaryRow key={e.id} e={e} st={stagnation.get(e.epicNo)} />)}</div>}
+      </div>
     </div>
   )
 }
@@ -206,11 +230,7 @@ export default function ProjectProgressBoard() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <BarChart2 size={20} className="text-indigo-500" />
-            Project Progress
-          </h1>
-          <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
+          <p className="text-sm text-gray-500 dark:text-slate-400">
             {loading ? '…' : `${groups.length} Project · ${epics.length} Epic`}
           </p>
         </div>
@@ -234,6 +254,7 @@ export default function ProjectProgressBoard() {
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-slate-400">
         <span><b className="text-red-600 dark:text-red-400">!</b> {PARTIAL_ARCHIVED_TIP}</span>
         <span><b className="text-yellow-500 dark:text-yellow-400">⏸</b> Progress ไม่ขยับ ≥ 2 วันทำการ (ไม่นับเสาร์-อาทิตย์และวันหยุด)</span>
+        <span className="flex items-center gap-2">แถบงาน:{DIST.map(d => <span key={d.key} className="inline-flex items-center gap-1"><i className={`inline-block w-2 h-2 rounded-sm ${d.bar}`} />{d.label}</span>)}</span>
       </div>
 
       {loading && (
@@ -257,7 +278,7 @@ export default function ProjectProgressBoard() {
             <p className="text-sm">{search ? 'ไม่พบ Project ที่ค้นหา' : 'ยังไม่มี Project'}</p>
           </div>
         ) : (
-          <div className="grid gap-3">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
             {filtered.map(g => (
               <ProjectCard key={g.project} g={g} open={open.has(g.project)} onToggle={() => toggle(g.project)} stagnation={stagnation} />
             ))}
