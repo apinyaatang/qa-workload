@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Loader2, ChevronDown, ChevronRight, CheckCircle2, CalendarRange, ListTodo } from 'lucide-react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from 'recharts'
 import { epicDb } from '../../lib/epicDb'
 import { isEpicTableEpic } from '../../utils/epicMapping'
 import { localIsoDate } from '../../utils/epicDateTone'
 import { buildOwnerRows, weekRange, testWindow, remainingToTest, isTestingThisWeek, type PrevCounts } from '../../utils/teamProgress'
 import { ADO_CONFIG_KEY, type AzureDevOpsConfig, type Epic } from '../../types/epic'
 import StatCard from './StatCard'
+import { useApp } from '../../context/AppContext'
+import type { Employee } from '../../types'
 
 function fmt(iso: string | null | undefined): string {
   if (!iso) return '—'
@@ -26,6 +28,61 @@ function adoItemUrl(epicNo: number): string | null {
 function shortName(name: string): string {
   const nick = name.match(/\(([^)]+)\)\s*$/)?.[1]
   return nick || name.split(' ')[0]
+}
+
+const TEAM_COLORS = ['#0ea5e9', '#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#64748b']
+
+function teamLabel(team: string | undefined): string {
+  const t = (team ?? '').trim()
+  return t ? (/^\d+$/.test(t) ? `Team ${t}` : t) : 'ไม่ระบุทีม'
+}
+
+interface ChartPoint { name: string; full: string; remaining: number; epics: number }
+interface TeamChart { team: string; color: string; points: ChartPoint[] }
+
+/** แกนนอน = QA ที่ Active ทุกคน (รวมคนที่ไม่มีงาน) เรียงเป็นกลุ่มตาม Team — สีแท่งตาม Team และชื่อ Team ใต้กลุ่ม */
+function TeamCharts({ charts }: { charts: TeamChart[] }) {
+  const data = charts.flatMap(c => c.points.map((p, i) => ({
+    ...p, color: c.color,
+    // ชื่อ Team แสดงที่แท่งกลางของกลุ่ม (แกน X ชั้นที่ 2)
+    teamTick: i === Math.floor((c.points.length - 1) / 2) ? c.team : '',
+    key: `${c.team}|${p.full}`,
+  })))
+  // เส้นแบ่งระหว่าง Team
+  const dividers: string[] = []
+  charts.forEach((c, i) => { if (i > 0 && c.points.length) dividers.push(`${c.team}|${c.points[0].full}`) })
+  return (
+    <div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 pb-2 text-[11px] text-gray-500 dark:text-slate-400">
+        {charts.map(c => (
+          <span key={c.team} className="inline-flex items-center gap-1.5">
+            <i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: c.color }} />
+            <b className="font-semibold text-gray-700 dark:text-slate-200">{c.team}</b>
+            {c.points.length} คน · {c.points.reduce((n, p) => n + p.remaining, 0)} งาน
+          </span>
+        ))}
+      </div>
+      <ResponsiveContainer width="100%" height={260}>
+        <BarChart data={data} margin={{ top: 16, right: 8, left: 0, bottom: 0 }} barCategoryGap="20%">
+          <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" vertical={false} />
+          <XAxis dataKey="key" interval={0} height={44} tickLine={false}
+            tickFormatter={(_v, idx) => data[idx]?.name ?? ''} angle={-35} textAnchor="end"
+            tick={{ fontSize: 10, fill: '#94a3b8' }} />
+          <XAxis xAxisId="team" dataKey="key" interval={0} axisLine={false} tickLine={false} height={18}
+            tickFormatter={(_v, idx) => data[idx]?.teamTick ?? ''}
+            tick={{ fontSize: 11, fill: '#64748b', fontWeight: 600 }} />
+          <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#94a3b8' }} width={36} />
+          {dividers.map(k => <ReferenceLine key={k} x={k} stroke="#94a3b8" strokeOpacity={0.35} strokeDasharray="4 4" position="start" />)}
+          <Tooltip cursor={{ fill: '#94a3b822' }}
+            formatter={(v, _n, item) => [`${v} งาน (${(item?.payload as ChartPoint).epics} Epic)`, 'ยังต้องเทส']}
+            labelFormatter={(_l, p) => (p?.[0]?.payload as ChartPoint | undefined)?.full ?? ''} />
+          <Bar dataKey="remaining" radius={[4, 4, 0, 0]} label={{ position: 'top', fontSize: 10, fill: '#94a3b8' }}>
+            {data.map(d => <Cell key={d.key} fill={d.color} />)}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
 }
 
 function Delta({ n }: { n: number }) {
@@ -48,6 +105,7 @@ function PctMove({ today, prev }: { today: number | null; prev: number | null })
 }
 
 export default function TeamEpicProgress() {
+  const { employees } = useApp()
   const [epics, setEpics] = useState<Epic[]>([])
   const [prev, setPrev] = useState<Map<number, PrevCounts & { syncedAt: string }>>(new Map())
   const [loading, setLoading] = useState(true)
@@ -73,7 +131,31 @@ export default function TeamEpicProgress() {
   const teamDelta = rows.reduce((n, r) => n + r.doneDelta, 0)
   const weekEpicCount = rows.reduce((n, r) => n + r.weekEpics.length, 0)
   const weekRemaining = rows.reduce((n, r) => n + r.remainingThisWeek, 0)
-  const chartData = rows.filter(r => r.weekEpics.length > 0).map(r => ({ name: shortName(r.owner), full: r.owner, remaining: r.remainingThisWeek, epics: r.weekEpics.length }))
+  // แกนนอนของกราฟ = QA ที่ Active ทั้งหมด แยกตาม Team (จับคู่กับ Test Owner ด้วยชื่อ-นามสกุล)
+  const teamCharts = useMemo((): TeamChart[] => {
+    const byOwner = new Map(rows.map(r => [r.owner, r]))
+    const groups = new Map<string, Employee[]>()
+    for (const emp of employees) {
+      if (!emp.isActive) continue
+      const t = teamLabel(emp.team)
+      if (!groups.has(t)) groups.set(t, [])
+      groups.get(t)!.push(emp)
+    }
+    return [...groups.entries()]
+      .sort((a, b) => (a[0] === 'ไม่ระบุทีม' ? 1 : b[0] === 'ไม่ระบุทีม' ? -1 : a[0].localeCompare(b[0], undefined, { numeric: true })))
+      .map(([team, list], i) => ({
+        team,
+        color: TEAM_COLORS[i % TEAM_COLORS.length],
+        points: list
+          .map(emp => {
+            const full = `${emp.firstName} ${emp.lastName}`.trim()
+            const r = byOwner.get(full)
+            return { name: emp.nickname || shortName(full), full: emp.nickname ? `${full} (${emp.nickname})` : full, remaining: r?.remainingThisWeek ?? 0, epics: r?.weekEpics.length ?? 0 }
+          })
+          .sort((a, b) => b.remaining - a.remaining || a.name.localeCompare(b.name)),
+      }))
+  }, [employees, rows])
+  const activeQa = teamCharts.reduce((n, c) => n + c.points.length, 0)
 
   const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
@@ -102,20 +184,13 @@ export default function TeamEpicProgress() {
           sub="ไม่รวม Done และ Waiting confirm" icon={<ListTodo size={20} className="text-sky-600" />} iconBg="bg-sky-50 dark:bg-sky-900/20" />
       </div>
 
-      {chartData.length > 0 && (
+      {activeQa > 0 && (
         <div className="bg-white dark:bg-slate-800 rounded-xl border border-gray-100 dark:border-slate-700 shadow-sm p-5">
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-slate-100 mb-3">งานที่ยังต้องเทสสัปดาห์นี้ รายคน</h3>
-          <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#94a3b8' }} />
-              <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} allowDecimals={false} />
-              <Tooltip
-                formatter={(v, _n, item) => [`${v} งาน (${(item?.payload as { epics: number }).epics} Epic)`, 'ยังต้องเทส']}
-                labelFormatter={(_l, p) => (p?.[0]?.payload as { full?: string })?.full ?? ''} />
-              <Bar dataKey="remaining" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <h3 className="text-sm font-semibold text-gray-800 dark:text-slate-100">งานที่ยังต้องเทสสัปดาห์นี้ รายคน (แยกตาม Team)</h3>
+            <span className="text-xs text-gray-500 dark:text-slate-400">QA Active {activeQa} คน</span>
+          </div>
+          <TeamCharts charts={teamCharts} />
         </div>
       )}
 
