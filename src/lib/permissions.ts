@@ -75,7 +75,7 @@ export function canView(role: Role, view: ViewType): boolean {
   return can(role, VIEW_PERMISSION[view])
 }
 
-/** หน้าแรกหลังล็อกอิน — staff เข้ามาเจองานของตัวเอง ไม่ใช่ dashboard ของทีม */
-export function landingView(role: Role): ViewType {
-  return role === 'admin' ? 'dashboard' : 'my-projects'
+/** หน้าแรกหลังล็อกอิน — ทุก role เริ่มที่ Project Progress */
+export function landingView(_role: Role): ViewType {
+  return 'my-projects'
 }

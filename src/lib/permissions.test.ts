@@ -68,6 +68,7 @@ describe('การกั้นหน้า', () => {
       expect(canView(role, landingView(role))).toBe(true)
     }
     expect(landingView('staff')).toBe('my-projects')
+    expect(landingView('admin')).toBe('my-projects')
   })
 })
 

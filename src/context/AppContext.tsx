@@ -61,7 +61,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ── UI-only state ──────────────────────────────────────────────────────────
   const [selectedPeriod,     setSelectedPeriod]     = useState<Period>(defaultPeriod)
-  const [activeView,         setActiveView]         = useState<ViewType>('dashboard')
+  const [activeView,         setActiveView]         = useState<ViewType>('my-projects') // หน้าแรกเมื่อเปิดแอป = Project Progress
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null)
   const [selectedProjectId,  setSelectedProjectId]  = useState<string | null>(null)
   const [epicInitialTester,  setEpicInitialTester]  = useState<string | null>(null)
