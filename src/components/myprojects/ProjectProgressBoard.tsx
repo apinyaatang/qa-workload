@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BarChart2, Loader2, AlertCircle, Search, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { BarChart2, Loader2, AlertCircle, Search, ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { epicDb } from '../../lib/epicDb'
 import { isEpicTableEpic, stripBuzzebees } from '../../utils/epicMapping'
@@ -202,12 +203,109 @@ function ProjectCard({ g, open, onToggle, stagnation }: {
   )
 }
 
-function Kpi({ label, value, tone }: { label: string; value: number | string; tone?: string }) {
+function Kpi({ label, value, tone, onDetail }: { label: string; value: number | string; tone?: string; onDetail?: () => void }) {
   return (
-    <div className="rounded-xl border border-gray-200/70 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 shadow-sm">
-      <div className="text-[11px] text-gray-500 dark:text-slate-400">{label}</div>
-      <div className={`mt-0.5 text-2xl font-semibold tabular-nums ${tone ?? 'text-gray-900 dark:text-white'}`}>{value}</div>
+    <div className="rounded-xl border border-gray-200/70 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 shadow-sm flex items-end justify-between gap-2">
+      <div className="min-w-0">
+        <div className="text-[11px] text-gray-500 dark:text-slate-400">{label}</div>
+        <div className={`mt-0.5 text-2xl font-semibold tabular-nums ${tone ?? 'text-gray-900 dark:text-white'}`}>{value}</div>
+      </div>
+      {onDetail && (
+        <button onClick={onDetail} disabled={value === 0}
+          className="shrink-0 rounded-lg border border-gray-200 dark:border-slate-600 px-2.5 py-1 text-[11px] font-medium text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed">
+          ดู Detail
+        </button>
+      )}
     </div>
+  )
+}
+
+// ─── Detail popup (❗ / ⏸) ────────────────────────────────────────────────────
+
+type DetailKind = 'partial' | 'stagnant'
+
+function DetailModal({ kind, epics, stagnation, onClose }: {
+  kind: DetailKind; epics: Epic[]; stagnation: Map<number, Stagnation>; onClose: () => void
+}) {
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const matched = epics.filter(e => kind === 'partial' ? hasPartialArchived(e) : stagnation.has(e.epicNo))
+  const groups = new Map<string, Epic[]>()
+  for (const e of matched) {
+    const k = e.project || '(ไม่มี Area Path)'
+    if (!groups.has(k)) groups.set(k, [])
+    groups.get(k)!.push(e)
+  }
+  const sorted = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  for (const [, list] of sorted) {
+    list.sort(kind === 'stagnant'
+      ? (a, b) => (stagnation.get(b.epicNo)!.workingDays - stagnation.get(a.epicNo)!.workingDays) || a.epicNo - b.epicNo
+      : (a, b) => a.epicNo - b.epicNo)
+  }
+  const title = kind === 'partial'
+    ? <><b className="text-red-600 dark:text-red-400">!</b> Epic ที่มีบางงาน Deploy แล้ว</>
+    : <><span className="text-yellow-500 dark:text-yellow-400">⏸</span> Epic ที่ progress ไม่ขยับ ≥ 2 วันทำการ</>
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+      <div onClick={ev => ev.stopPropagation()} role="dialog" aria-modal="true"
+        className="w-full max-w-6xl max-h-[85vh] flex flex-col rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xl">
+        <div className="flex items-center gap-3 px-5 py-3 border-b border-gray-100 dark:border-slate-700">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-1.5">{title}</h2>
+          <span className="text-xs text-gray-500 dark:text-slate-400">{matched.length} Epic · {sorted.length} Project</span>
+          <button onClick={onClose} title="ปิด" className="ml-auto p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-slate-700 dark:hover:text-slate-200">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="overflow-auto px-5 py-4 grid gap-5">
+          {sorted.map(([project, list]) => (
+            <section key={project} className="grid gap-2">
+              <h3 className="text-xs font-semibold text-gray-800 dark:text-slate-100">
+                {stripBuzzebees(project) || project} <span className="font-normal text-gray-400 dark:text-slate-500">· {list.length} Epic</span>
+              </h3>
+              <div className="overflow-x-auto rounded-lg border border-gray-100 dark:border-slate-700">
+                <table className="w-full min-w-[860px] table-fixed text-xs">
+                  <thead className="bg-gray-50 dark:bg-slate-900/50 text-gray-500 dark:text-slate-400">
+                    <tr>
+                      <th className="text-left font-medium px-3 py-2 w-[80px]">Epic No</th>
+                      <th className="text-left font-medium px-3 py-2">Epic</th>
+                      <th className="text-right font-medium px-3 py-2 w-[56px]">งาน</th>
+                      {STAGES.map(st => <th key={st.key} className="text-right font-medium px-2 py-2 w-[76px] whitespace-nowrap">{st.label}</th>)}
+                      <th className="text-left font-medium px-3 py-2 w-[200px]">{kind === 'partial' ? 'Deploy แล้ว' : 'ไม่ขยับ'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map(e => {
+                      const c = epicStageCounts(e)
+                      const p = c ? stagePercents(c) : null
+                      const st = stagnation.get(e.epicNo)
+                      return (
+                        <tr key={e.id} className="border-t border-gray-100 dark:border-slate-700/60">
+                          <td className="px-3 py-2"><EpicLink e={e} /></td>
+                          <td className="px-3 py-2 text-gray-700 dark:text-slate-200"><span className="block truncate" title={e.feature}>{e.feature || '—'}</span></td>
+                          <td className="px-3 py-2 text-right tabular-nums text-gray-600 dark:text-slate-300">{c ? c.total : '—'}</td>
+                          {STAGES.map(s2 => <td key={s2.key} className="px-2 py-2 text-right tabular-nums text-gray-700 dark:text-slate-200">{p ? `${p[s2.key]}%` : '—'}</td>)}
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            {kind === 'partial'
+                              ? <span className="text-red-600 dark:text-red-400 font-medium">{e.archivedCount} / {e.itemsTotalWithArchived} งาน</span>
+                              : st && <span className="text-yellow-600 dark:text-yellow-400 font-medium">{st.workingDays} วันทำการ <span className="font-normal text-gray-500 dark:text-slate-400">(ตั้งแต่ {fmtDate(st.sinceDate)})</span></span>}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -222,6 +320,7 @@ export default function ProjectProgressBoard() {
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
+  const [detail, setDetail] = useState<DetailKind | null>(null)
 
   async function load() {
     setLoading(true); setError(null)
@@ -291,8 +390,8 @@ export default function ProjectProgressBoard() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Kpi label="Project" value={groups.length} />
           <Kpi label="Epic" value={epics.length} />
-          <Kpi label="Epic ที่มีบางงาน Deploy แล้ว (!)" value={groups.reduce((n, g) => n + g.partialArchivedCount, 0)} tone="text-red-600 dark:text-red-400" />
-          <Kpi label="Epic ที่ progress ไม่ขยับ (⏸)" value={stagnation.size} tone="text-yellow-500 dark:text-yellow-400" />
+          <Kpi label="Epic ที่มีบางงาน Deploy แล้ว (!)" value={groups.reduce((n, g) => n + g.partialArchivedCount, 0)} tone="text-red-600 dark:text-red-400" onDetail={() => setDetail('partial')} />
+          <Kpi label="Epic ที่ progress ไม่ขยับ (⏸)" value={stagnation.size} tone="text-yellow-500 dark:text-yellow-400" onDetail={() => setDetail('stagnant')} />
         </div>
       )}
 
@@ -324,6 +423,7 @@ export default function ProjectProgressBoard() {
           </div>
         )
       )}
+      {detail && <DetailModal kind={detail} epics={epics} stagnation={stagnation} onClose={() => setDetail(null)} />}
     </div>
   )
 }
