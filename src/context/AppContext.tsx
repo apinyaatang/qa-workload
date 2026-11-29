@@ -72,6 +72,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     localStorage.getItem('wiq:theme') === 'dark'
   )
 
+  // ใส่ class "dark" ที่ <html> — Tailwind v3 (darkMode: 'class') จับ dark: เฉพาะลูกหลานของ .dark
+  // ถ้าใส่ไว้ที่ div ราก พื้นหลังของ div นั้นเอง (และ body) จะยังเป็นสีขาว
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode)
+  }, [isDarkMode])
+
   function toggleDarkMode() {
     setIsDarkMode(prev => {
       const next = !prev

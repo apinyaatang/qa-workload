@@ -115,19 +115,17 @@ function EpicMarks({ e, st }: { e: Epic; st?: Stagnation }) {
   )
 }
 
-/** มุมมองย่อ: 1 บรรทัด / Epic พร้อมแถบสัดส่วนงาน */
+/** มุมมองย่อ: 1 บรรทัด / Epic — คอลัมน์กว้างคงที่ เพื่อให้ทุกการ์ดเรียงตรงกัน */
 function EpicSummaryRow({ e, st }: { e: Epic; st?: Stagnation }) {
   const c = epicStageCounts(e)
   const p = c ? stagePercents(c) : null
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_44px] items-center gap-3 py-1.5 text-xs">
-      <div className="flex items-center gap-1.5 min-w-0">
-        <EpicLink e={e} />
-        <span className="truncate text-gray-700 dark:text-slate-200" title={e.feature}>{e.feature || '—'}</span>
-        <EpicMarks e={e} st={st} />
-      </div>
+    <div className="grid grid-cols-[64px_minmax(0,1fr)_28px_minmax(96px,38%)_40px] items-center gap-2 py-1.5 text-xs">
+      <EpicLink e={e} />
+      <span className="truncate text-gray-700 dark:text-slate-200" title={e.feature}>{e.feature || '—'}</span>
+      <span className="flex items-center justify-end gap-1"><EpicMarks e={e} st={st} /></span>
       <DistBar c={c} />
-      <span className="text-right tabular-nums text-gray-600 dark:text-slate-300" title="Done %">{p ? `${p.donePct}%` : '—'}</span>
+      <span className="text-right tabular-nums font-medium text-gray-700 dark:text-slate-200" title="Done %">{p ? `${p.donePct}%` : '—'}</span>
     </div>
   )
 }
@@ -149,30 +147,66 @@ function EpicDetail({ e, st }: { e: Epic; st?: Stagnation }) {
   )
 }
 
+const PREVIEW_LIMIT = 5
+
 function ProjectCard({ g, open, onToggle, stagnation }: {
   g: ProjectGroup; open: boolean; onToggle: () => void; stagnation: Map<number, Stagnation>
 }) {
+  const preview = g.epics.slice(0, PREVIEW_LIMIT)
+  const more = g.epics.length - preview.length
   return (
-    <div className="bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden">
-      <button onClick={onToggle} className="w-full text-left px-4 pt-3 pb-2 flex items-start gap-2 hover:bg-gray-50/70 dark:hover:bg-slate-700/40">
-        {open
-          ? <ChevronDown size={16} className="mt-0.5 shrink-0 text-gray-400" />
-          : <ChevronRight size={16} className="mt-0.5 shrink-0 text-gray-400" />}
+    <div className={`flex flex-col bg-white dark:bg-slate-800 border border-gray-200/70 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden ${open ? 'xl:col-span-2' : ''}`}>
+      {/* Header */}
+      <button onClick={onToggle}
+        className="w-full text-left px-4 py-3 flex items-center gap-3 border-b border-gray-100 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700/40 transition-colors">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+          {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+        </span>
         <div className="min-w-0 flex-1">
           <div className="font-semibold text-sm text-gray-900 dark:text-white truncate" title={g.project}>{stripBuzzebees(g.project) || g.project}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-slate-400">
-            <span>{g.epics.length} Epic · {g.counts.total} งาน</span>
-            {g.partialArchivedCount > 0 && <PartialArchivedMark count={g.partialArchivedCount} />}
-            {g.stagnantCount > 0 && <StagnantMark tip={`${g.stagnantCount} Epic progress ไม่ขยับ ≥ 2 วันทำการ`} count={g.stagnantCount} />}
-          </div>
+          <div className="text-[11px] text-gray-500 dark:text-slate-400">{g.epics.length} Epic · {g.counts.total} งาน</div>
         </div>
-        <span className="shrink-0 text-[11px] text-gray-400 dark:text-slate-500 mt-0.5">{open ? 'ซ่อน' : 'ดูรายละเอียด'}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          {g.partialArchivedCount > 0 && (
+            <span className="rounded-full bg-red-50 dark:bg-red-500/15 px-2 py-0.5"><PartialArchivedMark count={g.partialArchivedCount} /></span>
+          )}
+          {g.stagnantCount > 0 && (
+            <span className="rounded-full bg-yellow-50 dark:bg-yellow-500/15 px-2 py-0.5">
+              <StagnantMark tip={`${g.stagnantCount} Epic progress ไม่ขยับ ≥ 2 วันทำการ`} count={g.stagnantCount} />
+            </span>
+          )}
+        </div>
       </button>
-      <div className="px-4 pb-3">
-        {open
-          ? <div className="grid gap-2 pt-1">{g.epics.map(e => <EpicDetail key={e.id} e={e} st={stagnation.get(e.epicNo)} />)}</div>
-          : <div className="divide-y divide-gray-50 dark:divide-slate-700/60">{g.epics.map(e => <EpicSummaryRow key={e.id} e={e} st={stagnation.get(e.epicNo)} />)}</div>}
-      </div>
+
+      {/* Body */}
+      {open ? (
+        <div className="p-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          {g.epics.map(e => <EpicDetail key={e.id} e={e} st={stagnation.get(e.epicNo)} />)}
+        </div>
+      ) : (
+        <div className="flex-1 flex flex-col px-4 py-2">
+          <div className="grid grid-cols-[64px_minmax(0,1fr)_28px_minmax(96px,38%)_40px] gap-2 pb-1 text-[10px] uppercase tracking-wide text-gray-400 dark:text-slate-500">
+            <span>Epic</span><span /><span /><span>สัดส่วนงาน</span><span className="text-right">Done</span>
+          </div>
+          <div className="divide-y divide-gray-100 dark:divide-slate-700/60">
+            {preview.map(e => <EpicSummaryRow key={e.id} e={e} st={stagnation.get(e.epicNo)} />)}
+          </div>
+          {more > 0 && (
+            <button onClick={onToggle} className="mt-auto pt-2 text-left text-[11px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline">
+              + อีก {more} Epic — ดูรายละเอียด
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Kpi({ label, value, tone }: { label: string; value: number | string; tone?: string }) {
+  return (
+    <div className="rounded-xl border border-gray-200/70 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 shadow-sm">
+      <div className="text-[11px] text-gray-500 dark:text-slate-400">{label}</div>
+      <div className={`mt-0.5 text-2xl font-semibold tabular-nums ${tone ?? 'text-gray-900 dark:text-white'}`}>{value}</div>
     </div>
   )
 }
@@ -228,34 +262,39 @@ export default function ProjectProgressBoard() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <p className="text-sm text-gray-500 dark:text-slate-400">
-            {loading ? '…' : `${groups.length} Project · ${epics.length} Epic`}
-          </p>
+      {/* Toolbar */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-slate-400">
+          {DIST.map(d => <span key={d.key} className="inline-flex items-center gap-1.5"><i className={`inline-block w-2.5 h-2.5 rounded-sm ${d.bar}`} />{d.label}</span>)}
+          <span className="inline-flex items-center gap-1"><b className="text-red-600 dark:text-red-400">!</b> {PARTIAL_ARCHIVED_TIP}</span>
+          <span className="inline-flex items-center gap-1"><b className="text-yellow-500 dark:text-yellow-400">⏸</b> ไม่ขยับ ≥ 2 วันทำการ</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="relative min-w-[220px]">
+          <div className="relative w-60">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="ค้นหา Project..."
-              className="w-full pl-8 pr-3 py-2 border border-gray-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:border-indigo-400 bg-white dark:bg-slate-700 text-gray-700 dark:text-slate-200 dark:placeholder-slate-400"
+              className="w-full pl-8 pr-3 py-2 border border-gray-200 dark:border-slate-600 rounded-lg text-sm outline-none focus:border-indigo-400 bg-white dark:bg-slate-800 text-gray-700 dark:text-slate-200 dark:placeholder-slate-500"
             />
           </div>
           <button onClick={load} disabled={loading} title="โหลดข้อมูลใหม่"
-            className="p-2 rounded-lg border border-gray-200 dark:border-slate-600 text-gray-500 dark:text-slate-400 hover:bg-gray-50 dark:hover:bg-slate-700 disabled:opacity-50">
+            className="p-2 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-gray-500 dark:text-slate-400 hover:bg-gray-50 dark:hover:bg-slate-700 disabled:opacity-50">
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-slate-400">
-        <span><b className="text-red-600 dark:text-red-400">!</b> {PARTIAL_ARCHIVED_TIP}</span>
-        <span><b className="text-yellow-500 dark:text-yellow-400">⏸</b> Progress ไม่ขยับ ≥ 2 วันทำการ (ไม่นับเสาร์-อาทิตย์และวันหยุด)</span>
-        <span className="flex items-center gap-2">แถบงาน:{DIST.map(d => <span key={d.key} className="inline-flex items-center gap-1"><i className={`inline-block w-2 h-2 rounded-sm ${d.bar}`} />{d.label}</span>)}</span>
-      </div>
+      {/* KPI */}
+      {!loading && !error && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <Kpi label="Project" value={groups.length} />
+          <Kpi label="Epic" value={epics.length} />
+          <Kpi label="Epic ที่มีบางงาน Deploy แล้ว (!)" value={groups.reduce((n, g) => n + g.partialArchivedCount, 0)} tone="text-red-600 dark:text-red-400" />
+          <Kpi label="Epic ที่ progress ไม่ขยับ (⏸)" value={stagnation.size} tone="text-yellow-500 dark:text-yellow-400" />
+        </div>
+      )}
 
       {loading && (
         <div className="flex items-center justify-center py-24 gap-3 text-gray-400 dark:text-slate-500">
@@ -278,7 +317,7 @@ export default function ProjectProgressBoard() {
             <p className="text-sm">{search ? 'ไม่พบ Project ที่ค้นหา' : 'ยังไม่มี Project'}</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
             {filtered.map(g => (
               <ProjectCard key={g.project} g={g} open={open.has(g.project)} onToggle={() => toggle(g.project)} stagnation={stagnation} />
             ))}
