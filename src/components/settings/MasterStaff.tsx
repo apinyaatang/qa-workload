@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useMemo } from 'react'
 import { Plus, Pencil, Trash2, Search, X, Check, User, ChevronDown, ChevronUp, Upload, CheckCircle2, AlertCircle } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import type { Employee, LeaveType } from '../../types'
@@ -52,6 +52,13 @@ export default function MasterStaff() {
   const [form, setForm] = useState(emptyEmp())
   const [formError, setFormError] = useState<string | null>(null)
   const [skillInput, setSkillInput] = useState('')
+  const [customTeam, setCustomTeam] = useState(false)   // เลือก "เพิ่มทีมใหม่" → พิมพ์ชื่อทีมเอง
+  // ตัวเลือก Team = ทีมที่มีอยู่แล้วในระบบ (เรียงเลขก่อน)
+  const teamOptions = useMemo(
+    () => [...new Set(employees.map(e => (e.team ?? '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    [employees],
+  )
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [expandedLeave, setExpandedLeave] = useState<string | null>(null)
   const [leaveForm, setLeaveForm] = useState<{ date: string; type: LeaveType }>({ date: '', type: 'annual' })
@@ -75,6 +82,7 @@ export default function MasterStaff() {
     setSkillInput('')
     setFormError(null)
     setEditId(null)
+    setCustomTeam(false)
     setShowForm(true)
   }
 
@@ -89,6 +97,7 @@ export default function MasterStaff() {
     setSkillInput('')
     setFormError(null)
     setEditId(emp.id)
+    setCustomTeam(false)
     setShowForm(true)
   }
 
@@ -129,7 +138,9 @@ export default function MasterStaff() {
       team:     (form.team as string)?.trim()     || undefined,
     }
     if (editId) {
-      updateEmployee({ ...payload, id: editId })
+      // รวมกับข้อมูลเดิม — ฟอร์มไม่มีช่อง Group / Tier / WFH days ฯลฯ ถ้าไม่รวมจะถูกล้างเป็นค่าว่างตอนบันทึก
+      const existing = employees.find(emp => emp.id === editId)
+      updateEmployee({ ...existing, ...payload, id: editId } as Employee)
     } else {
       addEmployee({ ...payload, id: empCode })
     }
@@ -268,7 +279,7 @@ export default function MasterStaff() {
                         <p className="text-xs text-gray-400 dark:text-slate-500">{emp.position}</p>
                       </td>
                       <td className="px-4 py-3 text-gray-600 dark:text-slate-300 text-xs">
-                        {emp.team || <span className="text-gray-300 dark:text-slate-600">—</span>}
+                        {emp.team ? (/^\d+$/.test(emp.team) ? `Team ${emp.team}` : emp.team) : <span className="text-gray-300 dark:text-slate-600">—</span>}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1 max-w-[200px]">
@@ -437,8 +448,26 @@ export default function MasterStaff() {
                     placeholder="เช่น Mameaw, Ant, Koi" className={inputCls} />
                 </Field>
                 <Field label="Team">
-                  <input value={(form as any).team ?? ''} onChange={e => setForm(f => ({ ...f, team: e.target.value }))}
-                    placeholder="เช่น QA Team A, Dev Team 1" className={inputCls} />
+                  {customTeam ? (
+                    <div className="flex gap-2">
+                      <input autoFocus value={(form as any).team ?? ''} onChange={e => setForm(f => ({ ...f, team: e.target.value }))}
+                        placeholder="ชื่อ / เลขทีมใหม่" className={inputCls} />
+                      <button type="button" onClick={() => setCustomTeam(false)}
+                        className="shrink-0 px-2 text-xs text-gray-500 hover:text-gray-700 dark:text-slate-400 dark:hover:text-slate-200">เลือกจากรายการ</button>
+                    </div>
+                  ) : (
+                    <select value={(form as any).team ?? ''} className={inputCls}
+                      onChange={e => {
+                        if (e.target.value === '__new__') { setCustomTeam(true); setForm(f => ({ ...f, team: '' })); return }
+                        setForm(f => ({ ...f, team: e.target.value }))
+                      }}>
+                      <option value="">— ไม่ระบุทีม —</option>
+                      {[...new Set([...teamOptions, ((form as any).team ?? '').trim()].filter(Boolean))]
+                        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+                        .map(t => <option key={t} value={t}>{/^\d+$/.test(t) ? `Team ${t}` : t}</option>)}
+                      <option value="__new__">+ เพิ่มทีมใหม่…</option>
+                    </select>
+                  )}
                 </Field>
               </div>
 
