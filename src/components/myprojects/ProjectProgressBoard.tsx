@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { BarChart2, Loader2, AlertCircle, Search, ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { epicDb } from '../../lib/epicDb'
+import { MultiSelect } from '../epic/EpicView'
 import { isEpicTableEpic, stripBuzzebees } from '../../utils/epicMapping'
 import { localIsoDate } from '../../utils/epicDateTone'
 import {
@@ -314,11 +315,12 @@ function DetailModal({ kind, epics, stagnation, onClose }: {
 export default function ProjectProgressBoard() {
   const { publicHolidays } = useApp()
   const holidaySet = useMemo(() => new Set<string>(publicHolidays.map((h: any) => h.date ?? h)), [publicHolidays])
-  const [epics, setEpics] = useState<Epic[]>([])
+  const [allEpics, setEpics] = useState<Epic[]>([])
   const [history, setHistory] = useState<ProgressSnapshot[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [filterPms, setFilterPms] = useState<string[]>([])
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [detail, setDetail] = useState<DetailKind | null>(null)
 
@@ -336,7 +338,7 @@ export default function ProjectProgressBoard() {
   }
   useEffect(() => { load() }, [])
 
-  const stagnation = useMemo(() => {
+  const stagnationAll = useMemo(() => {
     const byEpic = new Map<number, ProgressSnapshot[]>()
     for (const h of history) {
       if (!byEpic.has(h.epicNo)) byEpic.set(h.epicNo, [])
@@ -344,12 +346,26 @@ export default function ProjectProgressBoard() {
     }
     const todayIso = localIsoDate(new Date())
     const out = new Map<number, Stagnation>()
-    for (const e of epics) {
+    for (const e of allEpics) {
       const s = epicStagnation(byEpic.get(e.epicNo) ?? [], todayIso, holidaySet)
       if (s) out.set(e.epicNo, s)
     }
     return out
-  }, [epics, history, holidaySet])
+  }, [allEpics, history, holidaySet])
+
+  // PM filter ('' = Epic ที่ยังไม่มี PM) — KPI / การ์ด / Popup คำนวณจากชุดที่กรองแล้ว
+  const pmOptions = useMemo(
+    () => [...new Set(allEpics.map(e => e.pmName).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [allEpics],
+  )
+  const epics = useMemo(
+    () => filterPms.length ? allEpics.filter(e => filterPms.includes(e.pmName ?? '')) : allEpics,
+    [allEpics, filterPms],
+  )
+  const stagnation = useMemo(
+    () => new Map([...stagnationAll].filter(([no]) => epics.some(e => e.epicNo === no))),
+    [stagnationAll, epics],
+  )
 
   const groups = useMemo(() => groupByProject(epics, new Set(stagnation.keys())), [epics, stagnation])
   const filtered = useMemo(() => {
@@ -369,6 +385,7 @@ export default function ProjectProgressBoard() {
           <span className="inline-flex items-center gap-1"><b className="text-yellow-500 dark:text-yellow-400">⏸</b> ไม่ขยับ ≥ 2 วันทำการ</span>
         </div>
         <div className="flex items-center gap-2">
+          <MultiSelect value={filterPms} options={['', ...pmOptions]} placeholder="ทุก PM" onChange={setFilterPms} minWidth={180} />
           <div className="relative w-60">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
             <input

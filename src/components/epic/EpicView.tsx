@@ -167,7 +167,7 @@ function PortalSelect({ value, options, placeholder, onChange, minWidth = 200 }:
 
 // ─── Multi-select filter dropdown ────────────────────────────────────────────
 
-function MultiSelect({ value, options, placeholder, onChange, minWidth = 160 }: {
+export function MultiSelect({ value, options, placeholder, onChange, minWidth = 160 }: {
   value: string[]; options: string[]; placeholder: string
   onChange: (v: string[]) => void; minWidth?: number
 }) {
