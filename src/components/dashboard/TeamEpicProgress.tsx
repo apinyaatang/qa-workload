@@ -61,7 +61,7 @@ export default function TeamEpicProgress() {
       .finally(() => setLoading(false))
   }, [])
 
-  const todayIso = localIsoDate(new Date())
+  const [todayIso] = useState(() => localIsoDate(new Date()))
   const { mon, fri } = weekRange(todayIso)
   const rows = useMemo(() => buildOwnerRows(epics, prev, todayIso), [epics, prev, todayIso])
   const prevSyncDate = useMemo(() => {
@@ -75,7 +75,7 @@ export default function TeamEpicProgress() {
   const weekRemaining = rows.reduce((n, r) => n + r.remainingThisWeek, 0)
   const chartData = rows.filter(r => r.weekEpics.length > 0).map(r => ({ name: shortName(r.owner), full: r.owner, remaining: r.remainingThisWeek, epics: r.weekEpics.length }))
 
-  const toggle = (k: string) => setOpen(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
+  const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
   if (loading) return (
     <div className="flex items-center justify-center py-12 gap-3 text-gray-400 dark:text-slate-500">

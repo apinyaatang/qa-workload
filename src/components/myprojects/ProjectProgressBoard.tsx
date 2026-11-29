@@ -314,7 +314,7 @@ function DetailModal({ kind, epics, stagnation, onClose }: {
 
 export default function ProjectProgressBoard() {
   const { publicHolidays } = useApp()
-  const holidaySet = useMemo(() => new Set<string>(publicHolidays.map((h: any) => h.date ?? h)), [publicHolidays])
+  const holidaySet = useMemo(() => new Set<string>(publicHolidays.map(h => h.date)), [publicHolidays])
   const [allEpics, setEpics] = useState<Epic[]>([])
   const [history, setHistory] = useState<ProgressSnapshot[]>([])
   const [loading, setLoading] = useState(true)
@@ -324,19 +324,20 @@ export default function ProjectProgressBoard() {
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [detail, setDetail] = useState<DetailKind | null>(null)
 
-  async function load() {
-    setLoading(true); setError(null)
-    try {
-      const [all, hist] = await Promise.all([epicDb.getAll(), epicDb.getProgressHistory().catch(() => [])])
-      setEpics(all.filter(isEpicTableEpic))
-      setHistory(hist)
-    } catch (err: any) {
-      setError(err.message ?? 'ไม่สามารถโหลดข้อมูลได้')
-    } finally {
-      setLoading(false)
-    }
-  }
-  useEffect(() => { load() }, [])
+  // reloadKey เพิ่มเมื่อกดปุ่มโหลดใหม่ → effect โหลดข้อมูลรอบใหม่
+  const [reloadKey, setReloadKey] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([epicDb.getAll(), epicDb.getProgressHistory().catch(() => [] as ProgressSnapshot[])])
+      .then(([all, hist]) => {
+        if (cancelled) return
+        setEpics(all.filter(isEpicTableEpic)); setHistory(hist); setError(null)
+      })
+      .catch((err: unknown) => { if (!cancelled) setError(err instanceof Error ? err.message : 'ไม่สามารถโหลดข้อมูลได้') })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [reloadKey])
+  const load = () => { setLoading(true); setReloadKey(k => k + 1) }
 
   const stagnationAll = useMemo(() => {
     const byEpic = new Map<number, ProgressSnapshot[]>()
@@ -373,7 +374,7 @@ export default function ProjectProgressBoard() {
     return q ? groups.filter(g => g.project.toLowerCase().includes(q)) : groups
   }, [groups, search])
 
-  const toggle = (k: string) => setOpen(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
+  const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
   return (
     <div className="space-y-4">
