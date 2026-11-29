@@ -1,5 +1,6 @@
 import { supabase, isConfigured } from './supabase'
 import { subtractWorkingDaysH } from '../utils/workingDayUtils'
+import type { ProgressSnapshot } from '../utils/projectProgress'
 import type { Epic, AzureDevOpsConfig } from '../types/epic'
 
 export function calcEpicTestDate(
@@ -78,6 +79,7 @@ function fromRow(r: any): Epic {
     buddy2:          r.buddy2           ?? '',
     buddy3:          r.buddy3           ?? '',
     itemsTotal:       r.items_total        ?? null,
+    newCount:         r.new_count          ?? null,
     devCount:         r.dev_count          ?? null,
     baCount:          r.ba_count           ?? null,
     qaCount:          r.qa_count           ?? null,
@@ -185,6 +187,32 @@ export const epicDb = {
         })
       }
       if (data.length < PAGE) break
+    }
+    return out
+  },
+
+  /** ประวัติจำนวนงานต่อ Stage ทุก Sync (เก็บ 30 วัน) — ใช้เช็ก Progress ไม่ขยับ */
+  async getProgressHistory(): Promise<ProgressSnapshot[]> {
+    const out: ProgressSnapshot[] = []
+    if (!isConfigured) return out
+    const PAGE = 1000
+    const num = (v: unknown) => (v != null ? Number(v) : null)
+    for (let from = 0; from < 100_000; from += PAGE) {
+      const { data, error } = await (supabase as any)
+        .from('epic_progress')
+        .select('*')
+        .order('synced_at', { ascending: false })
+        .range(from, from + PAGE - 1)
+      if (error) throw new Error(`[epicDb/getProgressHistory] ${error.message}`)
+      for (const r of data ?? []) {
+        out.push({
+          epicNo: Number(r.epic_no), syncedAt: r.synced_at,
+          itemsTotal: num(r.items_total), newCount: num(r.new_count), devCount: num(r.dev_count),
+          baCount: num(r.ba_count), qaCount: num(r.qa_count),
+          waitConfirmCount: num(r.wait_confirm_count), waitDeployCount: num(r.wait_deploy_count),
+        })
+      }
+      if (!data || data.length < PAGE) break
     }
     return out
   },
@@ -486,10 +514,10 @@ export async function syncEpicsFromAdo(
       result.itemsTotal = allItemDetails.length
 
       // 6e. Count per epic
-      type Counts = { total: number; DEV: number; BA: number; QA: number; WC: number; WFD: number; archived: number; totalAll: number }
+      type Counts = { total: number; NEW: number; DEV: number; BA: number; QA: number; WC: number; WFD: number; archived: number; totalAll: number }
       const epicNosSet = new Set(epicNos)
       const counts = new Map<number, Counts>()
-      for (const epicNo of epicNos) counts.set(epicNo, { total: 0, DEV: 0, BA: 0, QA: 0, WC: 0, WFD: 0, archived: 0, totalAll: 0 })
+      for (const epicNo of epicNos) counts.set(epicNo, { total: 0, NEW: 0, DEV: 0, BA: 0, QA: 0, WC: 0, WFD: 0, archived: 0, totalAll: 0 })
 
       for (const item of allItemDetails) {
         const f = item.fields ?? {}
@@ -503,6 +531,7 @@ export async function syncEpicsFromAdo(
         if (state === 'Archieved') { c.archived++; continue }
         c.total++
         const bucket = ITEM_BUCKET[state]
+        if (state === 'New') c.NEW++
         if (bucket === 'DEV') c.DEV++
         else if (bucket === 'BA') c.BA++
         else if (bucket === 'QA') c.QA++
@@ -527,6 +556,7 @@ export async function syncEpicsFromAdo(
           items_total_with_archived: c.totalAll,
           ...(flag ? { tester_flag: flag } : {}),
           items_total:        c.total,
+          new_count:          c.NEW,
           dev_count:          c.DEV,
           ba_count:           c.BA,
           qa_count:           c.QA,
@@ -537,7 +567,7 @@ export async function syncEpicsFromAdo(
         }).eq('id', dbId)
         if (!error) result.itemsUpdated++
         history.push({
-          epic_no: epicNo, items_total: c.total, dev_count: c.DEV, ba_count: c.BA,
+          epic_no: epicNo, items_total: c.total, new_count: c.NEW, dev_count: c.DEV, ba_count: c.BA,
           qa_count: c.QA, wait_confirm_count: c.WC, wait_deploy_count: c.WFD,
           synced_at: syncedAt, ...pct,
         })

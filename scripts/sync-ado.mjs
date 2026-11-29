@@ -279,7 +279,7 @@ async function main() {
   // 6d. Count per epic
   const epicNosSet = new Set(epicNos)
   const counts = new Map()
-  for (const epicNo of epicNos) counts.set(epicNo, { total: 0, DEV: 0, BA: 0, QA: 0, WC: 0, WFD: 0, archived: 0, totalAll: 0 })
+  for (const epicNo of epicNos) counts.set(epicNo, { total: 0, NEW: 0, DEV: 0, BA: 0, QA: 0, WC: 0, WFD: 0, archived: 0, totalAll: 0 })
 
   for (const item of itemDetails) {
     const f = item.fields ?? {}
@@ -291,6 +291,7 @@ async function main() {
     c.totalAll++
     if (state === 'Archieved') { c.archived++; continue }
     c.total++
+    if (state === 'New') c.NEW++
     const b = ITEM_BUCKET[state]
     if (b) c[b]++
   }
@@ -309,13 +310,13 @@ async function main() {
     const ok = await sbPatch(`epics?id=eq.${dbId}`, {
       archived_count: c.archived, items_total_with_archived: c.totalAll,
       ...(flag ? { tester_flag: flag } : {}),
-      items_total: c.total, dev_count: c.DEV, ba_count: c.BA,
+      items_total: c.total, new_count: c.NEW, dev_count: c.DEV, ba_count: c.BA,
       qa_count: c.QA, wait_confirm_count: c.WC, wait_deploy_count: c.WFD,
       items_synced_at: syncedAt, ...pct,
     })
     if (ok) result.itemsUpdated++
     history.push({
-      epic_no: epicNo, items_total: c.total, dev_count: c.DEV, ba_count: c.BA,
+      epic_no: epicNo, items_total: c.total, new_count: c.NEW, dev_count: c.DEV, ba_count: c.BA,
       qa_count: c.QA, wait_confirm_count: c.WC, wait_deploy_count: c.WFD,
       synced_at: syncedAt, ...pct,
     })

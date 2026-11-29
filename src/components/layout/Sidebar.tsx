@@ -10,7 +10,7 @@ type NavGroup = { groupLabel?: string; items: NavItem[] }
 const navGroups: NavGroup[] = [
   {
     items: [
-      { view: 'my-projects', label: 'โปรเจคของฉัน',     icon: <FolderKanban size={17} /> },
+      { view: 'my-projects', label: 'Project Progress', icon: <FolderKanban size={17} /> },
       { view: 'extra-tasks', label: 'Extra Task',         icon: <ListPlus size={17} /> },
       { view: 'epics',       label: 'Epic (ADO)',          icon: <Layers size={17} /> },
       { view: 'dashboard',   label: 'Team Dashboard',     icon: <LayoutDashboard size={17} /> },

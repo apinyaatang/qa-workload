@@ -22,6 +22,7 @@ export interface Epic {
   buddy2:          string        // co-tester 2
   buddy3:          string        // co-tester 3
   itemsTotal:        number | null  // synced from ADO
+  newCount:          number | null  // User Story/Bug ที่ State = New
   devCount:          number | null
   baCount:           number | null
   qaCount:           number | null

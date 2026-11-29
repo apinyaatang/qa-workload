@@ -8,7 +8,7 @@ const viewTitles: Record<string, string> = {
   individual:         'รายงานรายบุคคล',
   settings:           'Master Data Settings',
   import:             'Import File',
-  'my-projects':      'โปรเจคของฉัน',
+  'my-projects':      'Project Progress',
   'project-progress': 'Project Progress',
 }
 

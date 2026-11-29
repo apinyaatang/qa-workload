@@ -14,7 +14,7 @@ import SettingsView from './components/settings/SettingsView'
 import ImportView from './components/import/ImportView'
 import ExtraTaskView from './components/extratask/ExtraTaskView'
 import EpicView from './components/epic/EpicView'
-import MyProjectsView from './components/myprojects/MyProjectsView'
+import ProjectProgressBoard from './components/myprojects/ProjectProgressBoard'
 import ProjectProgressView from './components/progress/ProjectProgressView'
 import { Loader2, ShieldOff } from 'lucide-react'
 import './index.css'
@@ -38,7 +38,7 @@ function AppContent() {
       case 'import':           return <ImportView />
       case 'extra-tasks':      return <ExtraTaskView />
       case 'epics':            return <EpicView />
-      case 'my-projects':      return <MyProjectsView />
+      case 'my-projects':      return <ProjectProgressBoard />
       case 'project-progress': return <ProjectProgressView projectId={selectedProjectId ?? ''} />
       default:                 return <TeamDashboard />
     }

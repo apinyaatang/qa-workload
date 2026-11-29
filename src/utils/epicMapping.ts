@@ -90,6 +90,7 @@ export function extraTaskToEpic(task: ExtraTask, holidays: Set<string> = new Set
     buddy2:          '',
     buddy3:          '',
     itemsTotal:       null,
+    newCount:         null,
     devCount:         null,
     baCount:          null,
     qaCount:          null,
@@ -142,4 +143,14 @@ export function isActiveEpic(e: Epic): boolean {
 
 export function isDeployedEpic(e: Epic): boolean {
   return DEPLOYED_STATES.has(e.state)
+}
+
+/** Epic ที่แสดงในแท็บ Epic Table (ไม่รวม Extra Task) — ใช้ร่วมกับหน้า Project Progress */
+export function isEpicTableEpic(e: Epic): boolean {
+  return !isDeployedEpic(e) &&
+    isActiveEpic(e) &&
+    !!(e.uatDate || e.targetDate) &&
+    e.testOwner !== 'Unassigned' &&
+    e.testLead  !== 'Unassigned' &&
+    !e.testerFlag.includes('Deployed')
 }
