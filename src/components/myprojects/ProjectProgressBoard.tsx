@@ -7,8 +7,8 @@ import { MultiSelect } from '../epic/EpicView'
 import { isEpicTableEpic, stripBuzzebees } from '../../utils/epicMapping'
 import { localIsoDate } from '../../utils/epicDateTone'
 import {
-  epicStageCounts, stagePercents, hasPartialArchived, epicStagnation, groupByProject,
-  type ProgressSnapshot, type Stagnation, type StagePercents, type StageCounts, type ProjectGroup,
+  epicStageCounts, stagePercents, hasPartialArchived, epicStagnation, groupByProject, targetCountdown,
+  type ProgressSnapshot, type Stagnation, type TargetCountdown, type StagePercents, type StageCounts, type ProjectGroup,
 } from '../../utils/projectProgress'
 import { ADO_CONFIG_KEY, type AzureDevOpsConfig, type Epic } from '../../types/epic'
 
@@ -117,15 +117,38 @@ function EpicMarks({ e, st }: { e: Epic; st?: Stagnation }) {
   )
 }
 
+const SOON_WORKING_DAYS = 3
+
+function TargetBadge({ e, cd, compact = false }: { e: Epic; cd?: TargetCountdown | null; compact?: boolean }) {
+  if (!e.targetDate || !cd) return <span className="text-gray-400 dark:text-slate-500">—</span>
+  const label = cd.status === 'today' ? 'วันนี้'
+    : cd.status === 'overdue' ? (cd.workingDays > 0 ? `เลยมา ${cd.workingDays} วันทำการ` : 'เลยมาแล้ว')
+    : cd.workingDays > 0 ? `อีก ${cd.workingDays} วันทำการ` : 'ถึงในวันหยุดนี้'
+  const tone = cd.status === 'overdue'
+    ? 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400'
+    : cd.status === 'today' || cd.workingDays <= SOON_WORKING_DAYS
+      ? 'bg-orange-50 text-orange-600 dark:bg-orange-500/15 dark:text-orange-400'
+      : 'bg-gray-100 text-gray-500 dark:bg-slate-700 dark:text-slate-300'
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={`Target date ${fmtDate(e.targetDate)}`}>
+      {!compact && <span className="tabular-nums text-gray-600 dark:text-slate-300">{fmtDate(e.targetDate)}</span>}
+      <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${tone}`}>{label}</span>
+    </span>
+  )
+}
+
 /** มุมมองย่อ: 1 บรรทัด / Epic — คอลัมน์กว้างคงที่ เพื่อให้ทุกการ์ดเรียงตรงกัน */
-function EpicSummaryRow({ e, st }: { e: Epic; st?: Stagnation }) {
+const SUMMARY_COLS = 'grid-cols-[64px_minmax(0,1fr)_28px_118px_minmax(80px,28%)_40px]'
+
+function EpicSummaryRow({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCountdown | null }) {
   const c = epicStageCounts(e)
   const p = c ? stagePercents(c) : null
   return (
-    <div className="grid grid-cols-[64px_minmax(0,1fr)_28px_minmax(96px,38%)_40px] items-center gap-2 py-1.5 text-xs">
+    <div className={`grid ${SUMMARY_COLS} items-center gap-2 py-1.5 text-xs`}>
       <EpicLink e={e} />
       <span className="truncate text-gray-700 dark:text-slate-200" title={e.feature}>{e.feature || '—'}</span>
       <span className="flex items-center justify-end gap-1"><EpicMarks e={e} st={st} /></span>
+      <span><TargetBadge e={e} cd={cd} compact /></span>
       <DistBar c={c} />
       <span className="text-right tabular-nums font-medium text-gray-700 dark:text-slate-200" title="Done %">{p ? `${p.donePct}%` : '—'}</span>
     </div>
@@ -133,7 +156,7 @@ function EpicSummaryRow({ e, st }: { e: Epic; st?: Stagnation }) {
 }
 
 /** มุมมองละเอียด: แถบ % ทั้ง 5 Stage ของแต่ละ Epic */
-function EpicDetail({ e, st }: { e: Epic; st?: Stagnation }) {
+function EpicDetail({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCountdown | null }) {
   const c = epicStageCounts(e)
   const p = c ? stagePercents(c) : null
   return (
@@ -144,6 +167,10 @@ function EpicDetail({ e, st }: { e: Epic; st?: Stagnation }) {
         <EpicMarks e={e} st={st} />
         <span className="ml-auto shrink-0 text-gray-400 dark:text-slate-500">{c ? `${c.total} งาน` : 'ยังไม่ Sync'}</span>
       </div>
+      <div className="flex items-center gap-2 text-[11px]">
+        <span className="text-gray-400 dark:text-slate-500">Target date</span>
+        <TargetBadge e={e} cd={cd} />
+      </div>
       <StageBars pct={p} />
     </div>
   )
@@ -151,8 +178,9 @@ function EpicDetail({ e, st }: { e: Epic; st?: Stagnation }) {
 
 const PREVIEW_LIMIT = 5
 
-function ProjectCard({ g, open, onToggle, stagnation }: {
+function ProjectCard({ g, open, onToggle, stagnation, countdown, overdueCount }: {
   g: ProjectGroup; open: boolean; onToggle: () => void; stagnation: Map<number, Stagnation>
+  countdown: Map<number, TargetCountdown | null>; overdueCount: number
 }) {
   const preview = g.epics.slice(0, PREVIEW_LIMIT)
   const more = g.epics.length - preview.length
@@ -169,6 +197,11 @@ function ProjectCard({ g, open, onToggle, stagnation }: {
           <div className="text-[11px] text-gray-500 dark:text-slate-400">{g.epics.length} Epic · {g.counts.total} งาน</div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {overdueCount > 0 && (
+            <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white" title="Epic ที่เลย Target date แล้ว">
+              เลย Target {overdueCount} Epic
+            </span>
+          )}
           {g.partialArchivedCount > 0 && (
             <span className="rounded-full bg-red-50 dark:bg-red-500/15 px-2 py-0.5"><PartialArchivedMark count={g.partialArchivedCount} /></span>
           )}
@@ -183,15 +216,15 @@ function ProjectCard({ g, open, onToggle, stagnation }: {
       {/* Body */}
       {open ? (
         <div className="p-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-          {g.epics.map(e => <EpicDetail key={e.id} e={e} st={stagnation.get(e.epicNo)} />)}
+          {g.epics.map(e => <EpicDetail key={e.id} e={e} st={stagnation.get(e.epicNo)} cd={countdown.get(e.epicNo)} />)}
         </div>
       ) : (
         <div className="flex-1 flex flex-col px-4 py-2">
-          <div className="grid grid-cols-[64px_minmax(0,1fr)_28px_minmax(96px,38%)_40px] gap-2 pb-1 text-[10px] uppercase tracking-wide text-gray-400 dark:text-slate-500">
-            <span>Epic</span><span /><span /><span>สัดส่วนงาน</span><span className="text-right">Done</span>
+          <div className={`grid ${SUMMARY_COLS} gap-2 pb-1 text-[10px] uppercase tracking-wide text-gray-400 dark:text-slate-500`}>
+            <span>Epic</span><span /><span /><span>Target</span><span>สัดส่วนงาน</span><span className="text-right">Done</span>
           </div>
           <div className="divide-y divide-gray-100 dark:divide-slate-700/60">
-            {preview.map(e => <EpicSummaryRow key={e.id} e={e} st={stagnation.get(e.epicNo)} />)}
+            {preview.map(e => <EpicSummaryRow key={e.id} e={e} st={stagnation.get(e.epicNo)} cd={countdown.get(e.epicNo)} />)}
           </div>
           {more > 0 && (
             <button onClick={onToggle} className="mt-auto pt-2 text-left text-[11px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline">
@@ -368,7 +401,26 @@ export default function ProjectProgressBoard() {
     [stagnationAll, epics],
   )
 
-  const groups = useMemo(() => groupByProject(epics, new Set(stagnation.keys())), [epics, stagnation])
+  // Target date countdown (วันทำการ) ต่อ Epic
+  const [todayIso] = useState(() => localIsoDate(new Date()))
+  const countdown = useMemo(
+    () => new Map(allEpics.map(e => [e.epicNo, targetCountdown(e.targetDate, todayIso, holidaySet)])),
+    [allEpics, todayIso, holidaySet],
+  )
+
+  // Project ที่มี Epic เลย Target ขึ้นก่อน (เลยนานสุดก่อน) / ในการ์ด Epic ที่เลย Target ขึ้นก่อน
+  const groups = useMemo(() => {
+    const isOverdue = (e: Epic) => countdown.get(e.epicNo)?.status === 'overdue'
+    const od = (e: Epic) => (isOverdue(e) ? countdown.get(e.epicNo)!.workingDays : -1)
+    return groupByProject(epics, new Set(stagnation.keys()))
+      .map(g => ({
+        ...g,
+        epics: [...g.epics].sort((a, b) => (Number(isOverdue(b)) - Number(isOverdue(a))) || (od(b) - od(a)) || a.epicNo - b.epicNo),
+        overdueCount: g.epics.filter(isOverdue).length,
+        maxOverdue: Math.max(-1, ...g.epics.map(od)),
+      }))
+      .sort((a, b) => (Number(b.overdueCount > 0) - Number(a.overdueCount > 0)) || (b.maxOverdue - a.maxOverdue) || a.project.localeCompare(b.project))
+  }, [epics, stagnation, countdown])
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim()
     return q ? groups.filter(g => g.project.toLowerCase().includes(q)) : groups
@@ -436,7 +488,7 @@ export default function ProjectProgressBoard() {
         ) : (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
             {filtered.map(g => (
-              <ProjectCard key={g.project} g={g} open={open.has(g.project)} onToggle={() => toggle(g.project)} stagnation={stagnation} />
+              <ProjectCard key={g.project} g={g} open={open.has(g.project)} onToggle={() => toggle(g.project)} stagnation={stagnation} countdown={countdown} overdueCount={g.overdueCount} />
             ))}
           </div>
         )

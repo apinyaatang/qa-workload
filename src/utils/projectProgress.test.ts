@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  stagePercents, epicStagnation, workingDaysBetween, hasPartialArchived, bkkDate,
+  stagePercents, epicStagnation, targetCountdown, workingDaysBetween, hasPartialArchived, bkkDate,
   type ProgressSnapshot, type StageCounts,
 } from './projectProgress'
 import type { Epic } from '../types/epic'
@@ -75,4 +75,13 @@ describe('epicStagnation', () => {
     const h = [snap('2026-11-20', { devCount: 4 }), snap('2026-11-23', { newCount: null }), snap('2026-11-25', { newCount: 0 })]
     expect(epicStagnation(h, '2026-11-25', H)?.sinceDate).toBe('2026-11-23')
   })
+})
+
+describe('targetCountdown', () => {
+  const H = new Set<string>()
+  it('ยังไม่ถึง — นับวันทำการ', () => expect(targetCountdown('2026-12-04', '2026-11-30', H)).toEqual({ status: 'future', workingDays: 4 }))
+  it('วันนี้', () => expect(targetCountdown('2026-11-30', '2026-11-30', H)).toEqual({ status: 'today', workingDays: 0 }))
+  it('เลยมา — ศุกร์ → จันทร์ = 1 วันทำการ', () => expect(targetCountdown('2026-11-27', '2026-11-30', H)).toEqual({ status: 'overdue', workingDays: 1 }))
+  it('ไม่นับวันหยุด', () => expect(targetCountdown('2026-12-07', '2026-11-30', new Set(['2026-12-01']))).toEqual({ status: 'future', workingDays: 4 }))
+  it('ไม่มี Target', () => expect(targetCountdown(null, '2026-11-30', H)).toBeNull())
 })

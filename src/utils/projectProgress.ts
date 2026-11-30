@@ -180,3 +180,19 @@ export function groupByProject(epics: Epic[], stagnantEpicNos: Set<number>): Pro
     })
     .sort((a, b) => a.project.localeCompare(b.project))
 }
+
+// ─── Target date countdown ───────────────────────────────────────────────────
+
+export interface TargetCountdown {
+  status: 'future' | 'today' | 'overdue'
+  /** จำนวนวันทำการถึง / เลย Target (ไม่นับเสาร์-อาทิตย์และวันหยุด) */
+  workingDays: number
+}
+
+export function targetCountdown(targetIso: string | null | undefined, todayIso: string, holidays: Set<string>): TargetCountdown | null {
+  if (!targetIso) return null
+  const t = targetIso.slice(0, 10)
+  if (t === todayIso) return { status: 'today', workingDays: 0 }
+  if (t > todayIso) return { status: 'future', workingDays: workingDaysBetween(todayIso, t, holidays) }
+  return { status: 'overdue', workingDays: workingDaysBetween(t, todayIso, holidays) }
+}
