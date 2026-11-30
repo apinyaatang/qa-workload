@@ -176,12 +176,12 @@ export default function TeamEpicProgress() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard label="งานที่ Done เพิ่มจากเมื่อวาน (ทั้งทีม)" value={teamDelta > 0 ? `+${teamDelta}` : teamDelta}
-          sub="Done = Wait for deploy" icon={<CheckCircle2 size={20} className="text-emerald-600" />} iconBg="bg-emerald-50 dark:bg-emerald-900/20" />
+        <StatCard label="งานที่ Test Done เพิ่มจากเมื่อวาน (ทั้งทีม)" value={teamDelta > 0 ? `+${teamDelta}` : teamDelta}
+          sub="Test Done = Wait for deploy" icon={<CheckCircle2 size={20} className="text-emerald-600" />} iconBg="bg-emerald-50 dark:bg-emerald-900/20" />
         <StatCard label="Epic ที่ต้องเทสสัปดาห์นี้" value={weekEpicCount}
           sub="ช่วง Test Date → UAT/Target คาบเกี่ยวสัปดาห์นี้" icon={<CalendarRange size={20} className="text-indigo-600" />} iconBg="bg-indigo-50 dark:bg-indigo-900/40" />
         <StatCard label="งานที่ยังต้องเทสสัปดาห์นี้" value={weekRemaining}
-          sub="ไม่รวม Done และ Waiting confirm" icon={<ListTodo size={20} className="text-sky-600" />} iconBg="bg-sky-50 dark:bg-sky-900/20" />
+          sub="ไม่รวม Test Done และ Waiting Confirm" icon={<ListTodo size={20} className="text-sky-600" />} iconBg="bg-sky-50 dark:bg-sky-900/20" />
       </div>
 
       {activeQa > 0 && (
@@ -203,9 +203,9 @@ export default function TeamEpicProgress() {
                 <th className="text-right px-4 py-3 font-medium">Epic ทั้งหมด</th>
                 <th className="text-right px-4 py-3 font-medium">Epic เทสสัปดาห์นี้</th>
                 <th className="text-right px-4 py-3 font-medium">งานที่ยังต้องเทส</th>
-                <th className="text-right px-4 py-3 font-medium">Done วันนี้</th>
+                <th className="text-right px-4 py-3 font-medium">Test Done วันนี้</th>
                 <th className="text-right px-4 py-3 font-medium">เพิ่มจากเมื่อวาน</th>
-                <th className="text-right px-5 py-3 font-medium">Done % (เมื่อวาน → วันนี้)</th>
+                <th className="text-right px-5 py-3 font-medium">Test Done % (เมื่อวาน → วันนี้)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50 dark:divide-slate-700">

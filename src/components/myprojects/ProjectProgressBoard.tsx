@@ -16,10 +16,10 @@ import { ADO_CONFIG_KEY, type AzureDevOpsConfig, type Epic } from '../../types/e
 
 const STAGES: { key: keyof StagePercents; label: string; bar: string }[] = [
   { key: 'newPct',         label: 'New',             bar: 'bg-slate-400' },
-  { key: 'devPct',         label: 'Dev',             bar: 'bg-indigo-500' },
-  { key: 'testPct',        label: 'Test',            bar: 'bg-sky-500' },
-  { key: 'waitConfirmPct', label: 'Waiting confirm', bar: 'bg-fuchsia-500' },
-  { key: 'donePct',        label: 'Done',            bar: 'bg-emerald-500' },
+  { key: 'devPct',         label: 'Develop',         bar: 'bg-indigo-500' },
+  { key: 'testPct',        label: 'Testing',         bar: 'bg-sky-500' },
+  { key: 'waitConfirmPct', label: 'Waiting Confirm', bar: 'bg-fuchsia-500' },
+  { key: 'donePct',        label: 'Test Done',            bar: 'bg-emerald-500' },
 ]
 
 const PARTIAL_ARCHIVED_TIP = 'มีบางงาน Deploy ไปแล้วให้ตรวจสอบอีกครั้ง'
@@ -83,10 +83,10 @@ function StageBars({ pct }: { pct: StagePercents | null }) {
 /** แถบเดียวแสดงสัดส่วนงานของ Epic แยกตาม Stage (ค้าง Dev = งานที่ยังอยู่ที่ Dev) */
 const DIST: { key: keyof Omit<StageCounts, 'total'>; label: string; bar: string }[] = [
   { key: 'newCount',    label: 'New',             bar: 'bg-slate-400' },
-  { key: 'dev',         label: 'ค้าง Dev',        bar: 'bg-indigo-500' },
-  { key: 'test',        label: 'Test',            bar: 'bg-sky-500' },
-  { key: 'waitConfirm', label: 'Waiting confirm', bar: 'bg-fuchsia-500' },
-  { key: 'done',        label: 'Done',            bar: 'bg-emerald-500' },
+  { key: 'dev',         label: 'ค้าง Develop',    bar: 'bg-indigo-500' },
+  { key: 'test',        label: 'Testing',            bar: 'bg-sky-500' },
+  { key: 'waitConfirm', label: 'Waiting Confirm', bar: 'bg-fuchsia-500' },
+  { key: 'done',        label: 'Test Done',            bar: 'bg-emerald-500' },
 ]
 
 function DistBar({ c }: { c: StageCounts | null }) {
@@ -138,7 +138,7 @@ function TargetBadge({ e, cd, compact = false }: { e: Epic; cd?: TargetCountdown
 }
 
 /** มุมมองย่อ: 1 บรรทัด / Epic — คอลัมน์กว้างคงที่ เพื่อให้ทุกการ์ดเรียงตรงกัน */
-const SUMMARY_COLS = 'grid-cols-[64px_minmax(0,1fr)_28px_118px_minmax(80px,28%)_40px]'
+const SUMMARY_COLS = 'grid-cols-[64px_minmax(0,1fr)_28px_118px_minmax(80px,26%)_64px]'
 
 function EpicSummaryRow({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCountdown | null }) {
   const c = epicStageCounts(e)
@@ -150,7 +150,7 @@ function EpicSummaryRow({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCo
       <span className="flex items-center justify-end gap-1"><EpicMarks e={e} st={st} /></span>
       <span><TargetBadge e={e} cd={cd} compact /></span>
       <DistBar c={c} />
-      <span className="text-right tabular-nums font-medium text-gray-700 dark:text-slate-200" title="Done %">{p ? `${p.donePct}%` : '—'}</span>
+      <span className="text-right tabular-nums font-medium text-gray-700 dark:text-slate-200" title="Test Done %">{p ? `${p.donePct}%` : '—'}</span>
     </div>
   )
 }
@@ -221,7 +221,7 @@ function ProjectCard({ g, open, onToggle, stagnation, countdown, overdueCount }:
       ) : (
         <div className="flex-1 flex flex-col px-4 py-2">
           <div className={`grid ${SUMMARY_COLS} gap-2 pb-1 text-[10px] uppercase tracking-wide text-gray-400 dark:text-slate-500`}>
-            <span>Epic</span><span /><span /><span>Target</span><span>สัดส่วนงาน</span><span className="text-right">Done</span>
+            <span>Epic</span><span /><span /><span>Target</span><span>สัดส่วนงาน</span><span className="text-right whitespace-nowrap">Test Done</span>
           </div>
           <div className="divide-y divide-gray-100 dark:divide-slate-700/60">
             {preview.map(e => <EpicSummaryRow key={e.id} e={e} st={stagnation.get(e.epicNo)} cd={countdown.get(e.epicNo)} />)}
