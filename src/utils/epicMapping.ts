@@ -91,6 +91,7 @@ export function extraTaskToEpic(task: ExtraTask, holidays: Set<string> = new Set
     buddy3:          '',
     itemsTotal:       null,
     newCount:         null,
+    stateCounts:      null,
     devCount:         null,
     baCount:          null,
     qaCount:          null,

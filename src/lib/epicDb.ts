@@ -80,6 +80,7 @@ function fromRow(r: any): Epic {
     buddy3:          r.buddy3           ?? '',
     itemsTotal:       r.items_total        ?? null,
     newCount:         r.new_count          ?? null,
+    stateCounts:      r.state_counts       ?? null,
     devCount:         r.dev_count          ?? null,
     baCount:          r.ba_count           ?? null,
     qaCount:          r.qa_count           ?? null,
@@ -106,6 +107,7 @@ export interface PrevProgress {
   donePercent: number | null
   itemsTotal: number | null
   waitDeployCount: number | null
+  stateCounts: Record<string, number> | null
   syncedAt: string
 }
 
@@ -174,7 +176,7 @@ export const epicDb = {
     for (let from = 0; from < 50_000; from += PAGE) {
       const { data, error } = await (supabase as any)
         .from('epic_progress')
-        .select('epic_no, dev_percent, ba_percent, testing_percent, done_percent, items_total, wait_deploy_count, synced_at')
+        .select('epic_no, dev_percent, ba_percent, testing_percent, done_percent, items_total, wait_deploy_count, state_counts, synced_at')
         .lt('synced_at', todayStart)
         .order('synced_at', { ascending: false })
         .range(from, from + PAGE - 1)
@@ -185,7 +187,7 @@ export const epicDb = {
         out.set(r.epic_no, {
           devPercent: num(r.dev_percent), baPercent: num(r.ba_percent),
           testingPercent: num(r.testing_percent), donePercent: num(r.done_percent),
-          itemsTotal: num(r.items_total), waitDeployCount: num(r.wait_deploy_count),
+          itemsTotal: num(r.items_total), waitDeployCount: num(r.wait_deploy_count), stateCounts: r.state_counts ?? null,
           syncedAt: r.synced_at,
         })
       }
@@ -213,6 +215,7 @@ export const epicDb = {
           itemsTotal: num(r.items_total), newCount: num(r.new_count), devCount: num(r.dev_count),
           baCount: num(r.ba_count), qaCount: num(r.qa_count),
           waitConfirmCount: num(r.wait_confirm_count), waitDeployCount: num(r.wait_deploy_count),
+          stateCounts: r.state_counts ?? null,
         })
       }
       if (!data || data.length < PAGE) break
@@ -517,10 +520,10 @@ export async function syncEpicsFromAdo(
       result.itemsTotal = allItemDetails.length
 
       // 6e. Count per epic
-      type Counts = { total: number; NEW: number; DEV: number; BA: number; QA: number; WC: number; WFD: number; archived: number; totalAll: number }
+      type Counts = { states: Record<string, number>; total: number; NEW: number; DEV: number; BA: number; QA: number; WC: number; WFD: number; archived: number; totalAll: number }
       const epicNosSet = new Set(epicNos)
       const counts = new Map<number, Counts>()
-      for (const epicNo of epicNos) counts.set(epicNo, { total: 0, NEW: 0, DEV: 0, BA: 0, QA: 0, WC: 0, WFD: 0, archived: 0, totalAll: 0 })
+      for (const epicNo of epicNos) counts.set(epicNo, { states: {}, total: 0, NEW: 0, DEV: 0, BA: 0, QA: 0, WC: 0, WFD: 0, archived: 0, totalAll: 0 })
 
       for (const item of allItemDetails) {
         const f = item.fields ?? {}
@@ -530,6 +533,7 @@ export async function syncEpicsFromAdo(
         if (!epicNo || !counts.has(epicNo)) continue
         const c = counts.get(epicNo)!
         c.totalAll++
+        c.states[state] = (c.states[state] ?? 0) + 1
         // Archieved นับแยก — ไม่รวมใน total ที่ใช้คิด Dev/BA/Testing/Done %
         if (state === 'Archieved') { c.archived++; continue }
         c.total++
@@ -560,6 +564,7 @@ export async function syncEpicsFromAdo(
           ...(flag ? { tester_flag: flag } : {}),
           items_total:        c.total,
           new_count:          c.NEW,
+          state_counts:       c.states,
           dev_count:          c.DEV,
           ba_count:           c.BA,
           qa_count:           c.QA,
@@ -570,7 +575,7 @@ export async function syncEpicsFromAdo(
         }).eq('id', dbId)
         if (!error) result.itemsUpdated++
         history.push({
-          epic_no: epicNo, items_total: c.total, new_count: c.NEW, dev_count: c.DEV, ba_count: c.BA,
+          epic_no: epicNo, items_total: c.total, new_count: c.NEW, state_counts: c.states, dev_count: c.DEV, ba_count: c.BA,
           qa_count: c.QA, wait_confirm_count: c.WC, wait_deploy_count: c.WFD,
           synced_at: syncedAt, ...pct,
         })

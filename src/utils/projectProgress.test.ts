@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  stagePercents, epicStagnation, targetCountdown, workingDaysBetween, hasPartialArchived, bkkDate,
+  stagePercents, epicStagnation, targetCountdown, countsFromStates, workingDaysBetween, hasPartialArchived, bkkDate,
   type ProgressSnapshot, type StageCounts,
 } from './projectProgress'
 import type { Epic } from '../types/epic'
@@ -19,8 +19,8 @@ describe('stagePercents', () => {
   it('มีงาน New ค้าง → Dev ไม่ถึง 100%', () => {
     expect(stagePercents(counts({ newCount: 2, test: 8 }))?.devPct).toBe(80)
   })
-  it('ไม่มีงาน → null', () => {
-    expect(stagePercents(counts({ total: 0 }))).toBeNull()
+  it('Total Scope = 0 → ทุกกลุ่ม 0%', () => {
+    expect(stagePercents(counts({ total: 0 }))).toEqual({ newPct: 0, devPct: 0, testPct: 0, waitConfirmPct: 0, donePct: 0 })
   })
 })
 
@@ -46,7 +46,7 @@ describe('epicStagnation', () => {
   // sync เวลา 00:07 ไทย = 17:07Z ของวันก่อน
   const snap = (bkk: string, o: Partial<ProgressSnapshot> = {}): ProgressSnapshot => ({
     epicNo: 1, syncedAt: new Date(Date.parse(bkk + 'T00:07:00+07:00')).toISOString(),
-    itemsTotal: 10, newCount: 0, devCount: 3, baCount: 2, qaCount: 2, waitConfirmCount: 1, waitDeployCount: 2, ...o,
+    itemsTotal: 10, newCount: 0, devCount: 3, baCount: 2, qaCount: 2, waitConfirmCount: 1, waitDeployCount: 2, stateCounts: null, ...o,
   })
   const H = new Set<string>()
 
@@ -84,4 +84,24 @@ describe('targetCountdown', () => {
   it('เลยมา — ศุกร์ → จันทร์ = 1 วันทำการ', () => expect(targetCountdown('2026-11-27', '2026-11-30', H)).toEqual({ status: 'overdue', workingDays: 1 }))
   it('ไม่นับวันหยุด', () => expect(targetCountdown('2026-12-07', '2026-11-30', new Set(['2026-12-01']))).toEqual({ status: 'future', workingDays: 4 }))
   it('ไม่มี Target', () => expect(targetCountdown(null, '2026-11-30', H)).toBeNull())
+})
+
+describe('countsFromStates (Work Progress Calculation)', () => {
+  const states = {
+    'New': 1, 'Ready': 1, 'Development Doing': 1, 'Edit': 0, 'Reject': 1,
+    'Development Done': 1, 'BA Check Doing': 1, 'BA Check Done': 1, 'Testing': 1, 'Wait for test STG': 1,
+    'Waiting confirm': 1, 'Development Reject': 1, 'Wait for deploy': 2, 'Done': 1,
+    'Pending': 5, 'Closed': 5, 'Retired': 5, 'Archieved': 5,
+  }
+  const c = countsFromStates(states)
+  it('ตัด Pending / Closed / Retired / Archieved ออกจาก Total Scope', () => expect(c.total).toBe(14))
+  it('จัดกลุ่มตาม State', () => {
+    expect(c).toEqual({ total: 14, newCount: 1, dev: 3, test: 5, waitConfirm: 2, done: 2 })
+  })
+  it('Develop = งานที่ Dev เสร็จแล้ว (ไม่ใช่ New / Development Incomplete)', () => {
+    expect(stagePercents(c)?.devPct).toBe(Math.round((14 - 1 - 3) / 14 * 100))
+  })
+  it('Development Reject อยู่ Waiting Confirm ไม่ใช่ Develop ค้าง', () => {
+    expect(countsFromStates({ 'Development Reject': 2 })).toMatchObject({ waitConfirm: 2, dev: 0 })
+  })
 })

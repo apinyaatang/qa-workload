@@ -3,10 +3,12 @@
 //   2) Workload สัปดาห์นี้: Epic ที่ช่วงเทส (Test Date → UAT/Target) คาบเกี่ยวจันทร์–ศุกร์
 //      และงานที่ยังต้องเทส = ทั้งหมด − Done − Waiting confirm
 import type { Epic } from '../types/epic'
+import { epicStageCounts, countsFromStates } from './projectProgress'
 
 export interface PrevCounts {
   itemsTotal: number | null
   waitDeployCount: number | null
+  stateCounts?: Record<string, number> | null
 }
 
 export interface OwnerRow {
@@ -47,9 +49,11 @@ export function isTestingThisWeek(e: Epic, todayIso: string): boolean {
   return w.start <= fri && w.end >= mon
 }
 
+/** งานที่ยังต้องเทส = Total Scope − Test Done − Waiting Confirm */
 export function remainingToTest(e: Epic): number {
-  if (e.itemsTotal == null) return 0
-  return Math.max(0, e.itemsTotal - (e.waitDeployCount ?? 0) - (e.waitConfirmCount ?? 0))
+  const c = epicStageCounts(e)
+  if (!c) return 0
+  return Math.max(0, c.total - c.done - c.waitConfirm)
 }
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : null)
@@ -66,14 +70,15 @@ export function buildOwnerRows(epics: Epic[], prev: Map<number, PrevCounts>, tod
   for (const [owner, list] of byOwner) {
     let doneToday = 0, doneYesterday = 0, totalToday = 0, totalYesterday = 0
     for (const e of list) {
-      if (e.itemsTotal == null) continue
-      const done = e.waitDeployCount ?? 0
-      doneToday += done
-      totalToday += e.itemsTotal
+      const c = epicStageCounts(e)
+      if (!c) continue
+      doneToday += c.done
+      totalToday += c.total
       // Epic ที่ยังไม่มีประวัติก่อนวันนี้ (เพิ่งเข้ามา) ถือว่าไม่ขยับ — ไม่นับเป็นงานที่ Done เพิ่ม
       const p = prev.get(e.epicNo)
-      doneYesterday += p?.waitDeployCount ?? done
-      totalYesterday += p?.itemsTotal ?? e.itemsTotal
+      const pc = p?.stateCounts ? countsFromStates(p.stateCounts) : null
+      doneYesterday += pc?.done ?? p?.waitDeployCount ?? c.done
+      totalYesterday += pc?.total ?? p?.itemsTotal ?? c.total
     }
     const weekEpics = list.filter(e => isTestingThisWeek(e, todayIso))
     rows.push({

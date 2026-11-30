@@ -1,12 +1,21 @@
-// คำนวณ Project Progress (หน้า "Project Progress") — จัดกลุ่ม Epic ตาม Area Path
-// แล้วแบ่งงาน (User Story + Bug ไม่รวม Retired/Archieved) เป็น 5 Stage
-//   New             = State New
-//   Dev             = งานที่พ้น Dev แล้ว ÷ ทั้งหมด (ไม่ใช่ New และไม่อยู่ที่ Ready/Development Doing/Edit/Reject)
-//                     ไม่มีงานค้างที่ New/Dev เลย = 100%
-//   Test            = BA + Tester (dev ส่งแล้ว รอ BA check / ทดสอบ)
-//   Waiting confirm = Pending, Waiting confirm
-//   Done            = Wait for deploy (test pass)
+// คำนวณ Project Progress / Team Dashboard (Work Progress Calculation)
+//   Total Scope     = User Story + Bug ยกเว้น Pending, Closed, Retired, Archieved
+//   New             = New
+//   Waiting Confirm = Waiting confirm, Development Reject
+//   Testing         = Development Done, BA Check Doing, BA Check Done, Testing, Wait for test STG
+//   Test Done       = Wait for deploy
+//   Develop         = งานที่ Dev เสร็จแล้ว ÷ Total Scope
+//                     (ไม่ใช่ New และไม่อยู่ที่ Ready / Development Doing / Edit / Reject = Development Incomplete)
+//                     ไม่มีงานค้าง New / Dev เลย = 100%
+//   Total Scope = 0 → ทุกกลุ่ม 0%
 import type { Epic } from '../types/epic'
+
+export const SCOPE_EXCLUDED = new Set(['Pending', 'Closed', 'Close', 'Retired', 'Archieved'])
+const NEW_STATES = new Set(['New'])
+const DEV_INCOMPLETE = new Set(['Ready', 'Development Doing', 'Edit', 'Reject'])
+const WAIT_CONFIRM = new Set(['Waiting confirm', 'Development Reject'])
+const TESTING = new Set(['Development Done', 'BA Check Doing', 'BA Check Done', 'Testing', 'Wait for test STG'])
+const TEST_DONE = new Set(['Wait for deploy'])
 
 export interface StageCounts {
   total: number
@@ -27,7 +36,25 @@ export interface StagePercents {
 
 export const EMPTY_COUNTS: StageCounts = { total: 0, newCount: 0, dev: 0, test: 0, waitConfirm: 0, done: 0 }
 
+/** จัดกลุ่มจากจำนวนงานแยกราย State (state_counts) ตามสูตรใหม่ */
+export function countsFromStates(states: Record<string, number>): StageCounts {
+  const c: StageCounts = { ...EMPTY_COUNTS }
+  for (const [state, nRaw] of Object.entries(states)) {
+    const n = Number(nRaw) || 0
+    if (SCOPE_EXCLUDED.has(state)) continue
+    c.total += n
+    if (NEW_STATES.has(state)) c.newCount += n
+    else if (DEV_INCOMPLETE.has(state)) c.dev += n
+    else if (WAIT_CONFIRM.has(state)) c.waitConfirm += n
+    else if (TESTING.has(state)) c.test += n
+    else if (TEST_DONE.has(state)) c.done += n
+  }
+  return c
+}
+
 export function epicStageCounts(e: Epic): StageCounts | null {
+  if (e.stateCounts) return countsFromStates(e.stateCounts)
+  // ยังไม่มี state_counts (ก่อน Sync รอบแรกหลังเปลี่ยนสูตร) → ใช้ตัวเลขกลุ่มเดิมไปก่อน
   if (e.itemsTotal == null) return null
   return {
     total: e.itemsTotal,
@@ -50,9 +77,9 @@ export function addCounts(a: StageCounts, b: StageCounts): StageCounts {
   }
 }
 
-/** null เมื่อไม่มีงานเลย (แสดงเป็น "—") */
+/** Total Scope = 0 → ทุกกลุ่ม 0% */
 export function stagePercents(c: StageCounts): StagePercents | null {
-  if (c.total <= 0) return null
+  if (c.total <= 0) return { newPct: 0, devPct: 0, testPct: 0, waitConfirmPct: 0, donePct: 0 }
   const p = (n: number) => Math.round((n / c.total) * 100)
   const pending = c.newCount + c.dev
   return {
@@ -84,6 +111,7 @@ export interface ProgressSnapshot {
   qaCount: number | null
   waitConfirmCount: number | null
   waitDeployCount: number | null
+  stateCounts: Record<string, number> | null
 }
 
 export interface Stagnation {
@@ -101,7 +129,23 @@ export function bkkDate(iso: string): string {
   return new Date(Date.parse(iso) + BKK_OFFSET_MS).toISOString().slice(0, 10)
 }
 
+function snapshotCounts(s: ProgressSnapshot): StageCounts {
+  if (s.stateCounts) return countsFromStates(s.stateCounts)
+  return {
+    total: s.itemsTotal ?? 0, newCount: s.newCount ?? 0, dev: s.devCount ?? 0,
+    test: (s.baCount ?? 0) + (s.qaCount ?? 0), waitConfirm: s.waitConfirmCount ?? 0, done: s.waitDeployCount ?? 0,
+  }
+}
+
+function sameStateCounts(a: Record<string, number>, b: Record<string, number>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  for (const k of keys) if (!SCOPE_EXCLUDED.has(k) && (a[k] ?? 0) !== (b[k] ?? 0)) return false
+  return true
+}
+
 function sameCounts(a: ProgressSnapshot, b: ProgressSnapshot): boolean {
+  // มีจำนวนราย State ทั้งคู่ → เทียบราย State (ละเอียดกว่า) / ไม่งั้นเทียบตัวเลขกลุ่มเดิม
+  if (a.stateCounts && b.stateCounts) return sameStateCounts(a.stateCounts, b.stateCounts)
   const keys: (keyof ProgressSnapshot)[] = ['itemsTotal', 'devCount', 'baCount', 'qaCount', 'waitConfirmCount', 'waitDeployCount']
   if (keys.some(k => (a[k] ?? null) !== (b[k] ?? null))) return false
   if (a.newCount != null && b.newCount != null && a.newCount !== b.newCount) return false
@@ -132,9 +176,9 @@ export function epicStagnation(history: ProgressSnapshot[], todayIso: string, ho
   if (history.length === 0) return null
   const rows = [...history].sort((a, b) => Date.parse(b.syncedAt) - Date.parse(a.syncedAt))
   const latest = rows[0]
-  const total = latest.itemsTotal ?? 0
-  if (total <= 0) return null
-  if ((latest.waitDeployCount ?? 0) >= total) return null
+  const lc = snapshotCounts(latest)
+  if (lc.total <= 0) return null
+  if (lc.done >= lc.total) return null
   let since = latest
   for (let i = 1; i < rows.length; i++) {
     if (!sameCounts(rows[i], latest)) break
