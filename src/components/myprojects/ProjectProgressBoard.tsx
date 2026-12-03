@@ -137,6 +137,22 @@ function TargetBadge({ e, cd, compact = false }: { e: Epic; cd?: TargetCountdown
   )
 }
 
+// ─── Type of Epic (Custom.TypeofEpic) ─────────────────────────────────────────
+const TYPE_TONE: Record<string, string> = {
+  'Product Internal':    'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+  'Product Development': 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
+  'CR':                  'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+  'Internal Request':    'bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300',
+  'Tech Improvement':    'bg-cyan-50 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300',
+  'New Project':         'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+}
+
+function TypeBadge({ type, className = '' }: { type: string; className?: string }) {
+  if (!type) return null
+  const tone = TYPE_TONE[type] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-700 dark:text-slate-300'
+  return <span title={`Type of Epic: ${type}`} className={`shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] font-medium ${tone} ${className}`}>{type}</span>
+}
+
 /** มุมมองย่อ: 1 บรรทัด / Epic — คอลัมน์กว้างคงที่ เพื่อให้ทุกการ์ดเรียงตรงกัน */
 const SUMMARY_COLS = 'grid-cols-[64px_minmax(0,1fr)_28px_118px_minmax(80px,26%)_64px]'
 
@@ -146,7 +162,10 @@ function EpicSummaryRow({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCo
   return (
     <div className={`grid ${SUMMARY_COLS} items-center gap-2 py-1.5 text-xs`}>
       <EpicLink e={e} />
-      <span className="truncate text-gray-700 dark:text-slate-200" title={e.feature}>{e.feature || '—'}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <TypeBadge type={e.itemType} className="max-w-[96px]" />
+        <span className="truncate text-gray-700 dark:text-slate-200" title={e.feature}>{e.feature || '—'}</span>
+      </span>
       <span className="flex items-center justify-end gap-1"><EpicMarks e={e} st={st} /></span>
       <span><TargetBadge e={e} cd={cd} compact /></span>
       <DistBar c={c} />
@@ -163,6 +182,7 @@ function EpicDetail({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCountd
     <div className="rounded-lg border border-gray-100 dark:border-slate-700 bg-gray-50/60 dark:bg-slate-900/40 p-3 grid gap-2">
       <div className="flex items-center gap-1.5 min-w-0 text-xs">
         <EpicLink e={e} />
+        <TypeBadge type={e.itemType} />
         <span className="truncate font-medium text-gray-800 dark:text-slate-100" title={e.feature}>{e.feature || '—'}</span>
         <EpicMarks e={e} st={st} />
         <span className="ml-auto shrink-0 text-gray-400 dark:text-slate-500">{c ? `${c.total} งาน` : 'ยังไม่ Sync'}</span>
@@ -354,6 +374,9 @@ export default function ProjectProgressBoard() {
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [filterPms, setFilterPms] = useState<string[]>([])
+  const [filterTypes, setFilterTypes] = useState<string[]>([])
+  const [targetFrom, setTargetFrom] = useState('')
+  const [targetTo, setTargetTo] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [detail, setDetail] = useState<DetailKind | null>(null)
 
@@ -392,10 +415,24 @@ export default function ProjectProgressBoard() {
     () => [...new Set(allEpics.map(e => e.pmName).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
     [allEpics],
   )
-  const epics = useMemo(
-    () => filterPms.length ? allEpics.filter(e => filterPms.includes(e.pmName ?? '')) : allEpics,
-    [allEpics, filterPms],
+  const typeOptions = useMemo(
+    () => [...new Set(allEpics.map(e => e.itemType).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [allEpics],
   )
+  // กรองระดับ Epic: PM / Type of Epic / Target date จาก–ถึง ('' = ไม่มีค่า)
+  // ใส่ช่วง Target date แล้ว Epic ที่ไม่มี Target date จะไม่แสดง
+  const epics = useMemo(() => allEpics.filter(e => {
+    if (filterPms.length && !filterPms.includes(e.pmName ?? '')) return false
+    if (filterTypes.length && !filterTypes.includes(e.itemType ?? '')) return false
+    if (targetFrom || targetTo) {
+      const t = e.targetDate?.slice(0, 10)
+      if (!t) return false
+      if (targetFrom && t < targetFrom) return false
+      if (targetTo && t > targetTo) return false
+    }
+    return true
+  }), [allEpics, filterPms, filterTypes, targetFrom, targetTo])
+  const hasFilter = filterPms.length > 0 || filterTypes.length > 0 || !!targetFrom || !!targetTo
   const stagnation = useMemo(
     () => new Map([...stagnationAll].filter(([no]) => epics.some(e => e.epicNo === no))),
     [stagnationAll, epics],
@@ -438,7 +475,6 @@ export default function ProjectProgressBoard() {
           <span className="inline-flex items-center gap-1"><b className="text-yellow-500 dark:text-yellow-400">⏸</b> ไม่ขยับ ≥ 2 วันทำการ</span>
         </div>
         <div className="flex items-center gap-2">
-          <MultiSelect value={filterPms} options={['', ...pmOptions]} placeholder="ทุก PM" onChange={setFilterPms} minWidth={180} />
           <div className="relative w-60">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
             <input
@@ -453,6 +489,26 @@ export default function ProjectProgressBoard() {
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
         </div>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-2">
+        <MultiSelect value={filterPms} options={['', ...pmOptions]} placeholder="ทุก PM" onChange={setFilterPms} minWidth={180} />
+        <MultiSelect value={filterTypes} options={['', ...typeOptions]} placeholder="ทุก Type of Epic" onChange={setFilterTypes} minWidth={180} />
+        <div className="flex items-center gap-1.5 text-sm">
+          <span className="text-xs text-gray-500 dark:text-slate-400">Target date</span>
+          <input type="date" value={targetFrom} max={targetTo || undefined} onChange={e => setTargetFrom(e.target.value)} aria-label="Target date จาก"
+            className="px-2 py-1.5 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-gray-700 dark:text-slate-200 text-sm [color-scheme:light] dark:[color-scheme:dark]" />
+          <span className="text-gray-400">–</span>
+          <input type="date" value={targetTo} min={targetFrom || undefined} onChange={e => setTargetTo(e.target.value)} aria-label="Target date ถึง"
+            className="px-2 py-1.5 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-gray-700 dark:text-slate-200 text-sm [color-scheme:light] dark:[color-scheme:dark]" />
+        </div>
+        {hasFilter && (
+          <button onClick={() => { setFilterPms([]); setFilterTypes([]); setTargetFrom(''); setTargetTo('') }}
+            className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700 dark:text-slate-400 dark:hover:text-slate-200">
+            <X size={12} /> ล้าง Filter
+          </button>
+        )}
       </div>
 
       {/* KPI */}
