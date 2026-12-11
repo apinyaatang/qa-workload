@@ -44,7 +44,7 @@ describe('ตารางสิทธิ์', () => {
 describe('การกั้นหน้า', () => {
   const ADMIN_ONLY: ViewType[] = ['dashboard', 'employees', 'tasks', 'adhoc-report',
                                    'individual', 'settings', 'import']
-  const SHARED: ViewType[] = ['my-projects', 'project-progress', 'extra-tasks', 'epics']
+  const SHARED: ViewType[] = ['my-projects', 'project-progress', 'extra-tasks', 'epics', 'summary-report']
 
   it('admin เข้าได้ทุกหน้า', () => {
     for (const v of [...ADMIN_ONLY, ...SHARED]) expect(canView('admin', v)).toBe(true)

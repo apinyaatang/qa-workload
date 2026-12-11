@@ -9,6 +9,7 @@ const viewTitles: Record<string, string> = {
   settings:           'Master Data Settings',
   import:             'Import File',
   'my-projects':      'Project Progress',
+  'summary-report':   'Summary Report',
   'project-progress': 'Project Progress',
 }
 

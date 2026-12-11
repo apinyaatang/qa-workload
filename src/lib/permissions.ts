@@ -69,6 +69,7 @@ export const VIEW_PERMISSION: Record<ViewType, Permission> = {
   'project-progress': 'view:own-work',
   'extra-tasks':      'view:extra-tasks',
   'epics':            'view:epics',
+  'summary-report':   'view:epics',
 }
 
 export function canView(role: Role, view: ViewType): boolean {

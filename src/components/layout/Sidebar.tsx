@@ -1,4 +1,4 @@
-import { Users, BarChart2, Settings, LayoutDashboard, FolderKanban, ListPlus, Layers, Sun, Moon, LogOut, ShieldCheck } from 'lucide-react'
+import { Users, BarChart2, Settings, LayoutDashboard, FolderKanban, ListPlus, Layers, Sun, Moon, LogOut, ShieldCheck, CalendarCheck } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { canView } from '../../lib/permissions'
@@ -14,6 +14,7 @@ const navGroups: NavGroup[] = [
       { view: 'extra-tasks', label: 'Extra Task',         icon: <ListPlus size={17} /> },
       { view: 'epics',       label: 'Epic (ADO)',          icon: <Layers size={17} /> },
       { view: 'dashboard',   label: 'Team Dashboard',     icon: <LayoutDashboard size={17} /> },
+      { view: 'summary-report', label: 'Summary Report',  icon: <CalendarCheck size={17} /> },
       { view: 'employees',   label: 'Monitor and Assign', icon: <Users size={17} /> },
     ],
   },

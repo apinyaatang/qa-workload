@@ -8,7 +8,7 @@ import { useApp } from '../../context/AppContext'
 import { epicDb, syncEpicsFromAdo, calcEpicTestDate, type PrevProgress } from '../../lib/epicDb'
 import { extraTaskDb } from '../../lib/extraTaskDb'
 import { dateTone, toneClass, localIsoDate, utcDateFromIso } from '../../utils/epicDateTone'
-import { epicToProjects, extraTaskToEpic, normalizeState, stripBuzzebees, isActiveEpic, isDeployedEpic, isEpicTableEpic } from '../../utils/epicMapping'
+import { epicToProjects, extraTaskToEpic, normalizeState, stripBuzzebees, isActiveEpic, isDeployedEpic, isEpicTableEpic, isDeployedTabEpic } from '../../utils/epicMapping'
 import { addWorkingDaysH } from '../../utils/workingDayUtils'
 import TesterGanttView from '../planning/TesterGanttView'
 import type { Epic, AzureDevOpsConfig } from '../../types/epic'
@@ -1244,7 +1244,7 @@ export default function EpicView() {
 
   const mainEpics     = useMemo(() => epics.filter(e => !isDeployedEpic(e)), [epics])
   const deployedEpics = useMemo(
-    () => epics.filter(e => isDeployedEpic(e) || e.testerFlag.includes('Deployed')),
+    () => epics.filter(isDeployedTabEpic),
     [epics],
   )
   const delayEpics    = useMemo(

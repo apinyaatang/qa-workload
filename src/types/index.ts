@@ -122,6 +122,7 @@ export type ViewType =
   | 'project-progress'
   | 'extra-tasks'
   | 'epics'
+  | 'summary-report'
 
 // ─── Master Project ───────────────────────────────────────────────────────────
 export type ProjectStatus = 'Active' | 'Inactive' | 'Completed'

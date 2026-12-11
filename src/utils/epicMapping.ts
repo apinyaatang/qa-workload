@@ -146,6 +146,11 @@ export function isDeployedEpic(e: Epic): boolean {
   return DEPLOYED_STATES.has(e.state)
 }
 
+/** Epic ที่แสดงในแท็บ Deployed — ใช้ร่วมกับเมนู Summary Report */
+export function isDeployedTabEpic(e: Epic): boolean {
+  return isDeployedEpic(e) || e.testerFlag.includes('Deployed')
+}
+
 /** Epic ที่แสดงในแท็บ Epic Table (ไม่รวม Extra Task) — ใช้ร่วมกับหน้า Project Progress */
 export function isEpicTableEpic(e: Epic): boolean {
   return !isDeployedEpic(e) &&
