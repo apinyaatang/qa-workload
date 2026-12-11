@@ -1,5 +1,7 @@
 // Summary Report — Epic ที่ Go-live รายเดือน (เงื่อนไขเดียวกับแท็บ Deployed) นับเดือนจาก Target date
 import type { Epic } from '../types/epic'
+import { epicStageCounts } from './projectProgress'
+import { isDeployedTabEpic } from './epicMapping'
 
 export const NO_MONTH = 'ไม่ระบุ'
 export const NO_TYPE = '(ว่าง)'
@@ -67,4 +69,18 @@ export function monthLabel(m: string): string {
   if (m === NO_MONTH) return 'ไม่ระบุ'
   const [y, mm] = m.split('-').map(Number)
   return `${TH_MONTHS[mm - 1]} ${String((y + 543) % 100).padStart(2, '0')}`
+}
+
+// ─── พร้อม Deploy ก่อนกำหนด ──────────────────────────────────────────────────
+
+/**
+ * Epic ที่ยังไม่ Go-live (ไม่อยู่ในแท็บ Deployed) + งานใน Total Scope อยู่ Wait for deploy ครบ 100%
+ * + Target date ยังไม่ถึง (วันนี้นับว่ายังไม่ถึง) — ไม่นับ Epic ที่ไม่มีงาน / ไม่มี Target date
+ */
+export function isReadyBeforeTarget(e: Epic, todayIso: string): boolean {
+  if (isDeployedTabEpic(e)) return false
+  const t = e.targetDate?.slice(0, 10)
+  if (!t || t < todayIso) return false
+  const c = epicStageCounts(e)
+  return !!c && c.total > 0 && c.done >= c.total
 }
