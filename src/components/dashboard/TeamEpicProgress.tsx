@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Loader2, ChevronDown, ChevronRight, CheckCircle2, CalendarRange, ListTodo } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from 'recharts'
 import { epicDb } from '../../lib/epicDb'
+import { useOnEpicsSynced } from '../../lib/syncEvents'
 import { isEpicTableEpic } from '../../utils/epicMapping'
 import { localIsoDate } from '../../utils/epicDateTone'
 import { buildOwnerRows, weekRange, testWindow, remainingToTest, isTestingThisWeek, type PrevCounts } from '../../utils/teamProgress'
@@ -112,12 +113,14 @@ export default function TeamEpicProgress() {
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<Set<string>>(new Set())
 
+  const [reloadKey, setReloadKey] = useState(0)
+  useOnEpicsSynced(() => setReloadKey(k => k + 1))   // Sync ADO ที่แถบหัวเสร็จ → โหลดใหม่
   useEffect(() => {
     Promise.all([epicDb.getAll(), epicDb.getPreviousProgress()])
       .then(([all, p]) => { setEpics(all.filter(isEpicTableEpic)); setPrev(p) })
       .catch(e => setError(e?.message ?? 'โหลดข้อมูล Epic ไม่สำเร็จ'))
       .finally(() => setLoading(false))
-  }, [])
+  }, [reloadKey])
 
   const [todayIso] = useState(() => localIsoDate(new Date()))
   const { mon, fri } = weekRange(todayIso)

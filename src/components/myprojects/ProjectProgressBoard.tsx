@@ -4,6 +4,7 @@ import { BarChart2, Loader2, AlertCircle, Search, ChevronDown, ChevronRight, Ref
 import { useApp } from '../../context/AppContext'
 import { epicDb } from '../../lib/epicDb'
 import { MultiSelect } from '../epic/EpicView'
+import { useOnEpicsSynced } from '../../lib/syncEvents'
 import { isEpicTableEpic, stripBuzzebees } from '../../utils/epicMapping'
 import { localIsoDate } from '../../utils/epicDateTone'
 import {
@@ -394,6 +395,7 @@ export default function ProjectProgressBoard() {
     return () => { cancelled = true }
   }, [reloadKey])
   const load = () => { setLoading(true); setReloadKey(k => k + 1) }
+  useOnEpicsSynced(load)
 
   const stagnationAll = useMemo(() => {
     const byEpic = new Map<number, ProgressSnapshot[]>()

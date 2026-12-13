@@ -5,6 +5,8 @@ import {
   AlertTriangle, ArrowUp, ArrowDown, Maximize2, Minimize2, SlidersHorizontal, Trash2,
 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
+import AdoConfigModal from '../sync/AdoConfigModal'
+import { useOnEpicsSynced } from '../../lib/syncEvents'
 import { epicDb, syncEpicsFromAdo, calcEpicTestDate, type PrevProgress } from '../../lib/epicDb'
 import { extraTaskDb } from '../../lib/extraTaskDb'
 import { dateTone, toneClass, localIsoDate, utcDateFromIso } from '../../utils/epicDateTone'
@@ -336,89 +338,6 @@ function TesterFlagCell({ selected, masterFlags, onChange }: {
         </div>,
         document.body,
       )}
-    </div>
-  )
-}
-
-// ─── Azure DevOps Config Modal ────────────────────────────────────────────────
-
-function AdoConfigModal({ onSync, onClose, initialError }: {
-  onSync: (cfg: AzureDevOpsConfig) => void
-  onClose: () => void
-  initialError?: string
-}) {
-  const saved: AzureDevOpsConfig = (() => {
-    try { return JSON.parse(localStorage.getItem(ADO_CONFIG_KEY) ?? '{}') } catch { return {} }
-  })()
-  const [orgUrl,   setOrgUrl]   = useState(saved.orgUrl   ?? '')
-  const [project,  setProject]  = useState(saved.project  ?? '')
-  const [pat,      setPat]      = useState(saved.pat       ?? '')
-  const [syncing,  setSyncing]  = useState(false)
-  const [result,   setResult]   = useState<string | null>(null)
-  const [err,      setErr]      = useState<string | null>(initialError ?? null)
-
-  async function handleSync() {
-    if (!orgUrl.trim() || !project.trim() || !pat.trim()) {
-      setErr('กรุณากรอกข้อมูลให้ครบ'); return
-    }
-    const cfg: AzureDevOpsConfig = { orgUrl: orgUrl.trim(), project: project.trim(), pat: pat.trim() }
-    localStorage.setItem(ADO_CONFIG_KEY, JSON.stringify(cfg))
-    setSyncing(true); setErr(null); setResult(null)
-    try {
-      onSync(cfg)
-    } catch (e: any) {
-      setErr(e.message ?? 'Sync ล้มเหลว')
-      setSyncing(false)
-    }
-  }
-
-  const ic = 'w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-gray-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-400'
-  const lc = 'block text-xs font-medium text-gray-600 dark:text-slate-300 mb-1'
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-md">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-slate-700">
-          <h2 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <CloudDownload size={16} className="text-indigo-500" /> Sync จาก Azure DevOps
-          </h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
-        </div>
-        <div className="p-5 space-y-4">
-          {err && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 text-red-600 text-xs">
-              <AlertCircle size={13} />{err}
-            </div>
-          )}
-          {result && (
-            <div className="px-3 py-2 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 text-green-700 dark:text-green-300 text-xs">{result}</div>
-          )}
-          <div>
-            <label className={lc}>Organization URL</label>
-            <input type="text" value={orgUrl} onChange={e => setOrgUrl(e.target.value)}
-              placeholder="https://dev.azure.com/your-org" className={ic} />
-          </div>
-          <div>
-            <label className={lc}>Project Name</label>
-            <input type="text" value={project} onChange={e => setProject(e.target.value)}
-              placeholder="ProjectName" className={ic} />
-          </div>
-          <div>
-            <label className={lc}>Personal Access Token (PAT)</label>
-            <input type="password" value={pat} onChange={e => setPat(e.target.value)}
-              placeholder="xxxx..." className={ic} />
-            <p className="text-[10px] text-gray-400 mt-1">Scope ที่ต้องการ: Work Items (Read)</p>
-          </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <button onClick={onClose} className="px-4 py-2 rounded-lg text-sm border border-gray-200 dark:border-slate-600 text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-700">ยกเลิก</button>
-            <button onClick={handleSync} disabled={syncing}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-60">
-              {syncing ? <Loader2 size={14} className="animate-spin" /> : <CloudDownload size={14} />}
-              Sync Epic
-            </button>
-          </div>
-        </div>
-      </div>
     </div>
   )
 }
@@ -922,7 +841,6 @@ export default function EpicView() {
   const [tab,         setTab]         = useState<Tab>('table')
   const [showSync,    setShowSync]    = useState(false)
   const [syncAuthErr, setSyncAuthErr] = useState<string | undefined>(undefined)
-  const [syncing,     setSyncing]     = useState(false)
   const [syncMsg,     setSyncMsg]     = useState<string | null>(null)
   const [syncErrMsg,  setSyncErrMsg]  = useState<string | null>(null)
   const [expanded,    setExpanded]    = useState(false)
@@ -1105,34 +1023,6 @@ export default function EpicView() {
     }
   }
 
-  // ── Azure DevOps Sync ────────────────────────────────────────────────────────
-  async function doSync(cfg: AzureDevOpsConfig) {
-    setSyncing(true); setSyncMsg(null); setSyncErrMsg(null)
-    try {
-      const result = await syncEpicsFromAdo(cfg, holidaySet)
-      const debugPaths = result.samplePaths.length
-        ? ` | ตัวอย่าง IterationPath: ${result.samplePaths.slice(0, 3).join(' / ')}`
-        : ''
-      const filterNote = result.totalFromAdo > 0 && result.total === 0
-        ? ` ⚠️ พบ ${result.totalFromAdo} Epics แต่ถูก filter ออกทั้งหมด (IterationPath ≤ 230)${debugPaths}`
-        : result.totalFromAdo === 0
-        ? ' ⚠️ ไม่พบ Epic ใน Azure DevOps (ตรวจ Project Name และ PAT)'
-        : ` (พบทั้งหมด ${result.totalFromAdo}, ผ่าน filter ${result.total})`
-      const delNote = result.deleted ? ` | ลบ ${result.deleted} Epic ที่ไม่มีใน ADO แล้ว (${result.deletedEpicNos.join(', ')})` : ''
-      setSyncMsg(`Sync เสร็จ: เพิ่ม ${result.inserted} แถว, อัปเดต ${result.updated} แถว${delNote} | Item counts: ${result.itemsUpdated} Epics (${result.itemsTotal} items)${filterNote}${result.errors.length ? ` | error ${result.errors.length}: ${result.errors[0]}` : ''}`)
-      await load()
-    } catch (e: any) {
-      const msg: string = e?.message ?? ''
-      if (/401|403|unauthorized/i.test(msg)) {
-        setSyncErrMsg('PAT หมดอายุหรือไม่ถูกต้อง — กรุณาอัปเดต PAT ใหม่')
-      } else {
-        setSyncErrMsg(`Sync ล้มเหลว: ${msg}`)
-      }
-    } finally {
-      setSyncing(false)
-    }
-  }
-
   // ── Sync ทีละ Epic (ปุ่ม ↻ รายแถว) ─────────────────────────────────────────────
   async function syncOneEpic(epicNo: number) {
     let cfg: AzureDevOpsConfig | null = null
@@ -1178,22 +1068,14 @@ export default function EpicView() {
     }
   }
 
-  function handleSyncClick() {
-    try {
-      const saved: AzureDevOpsConfig = JSON.parse(localStorage.getItem(ADO_CONFIG_KEY) ?? 'null')
-      if (saved?.orgUrl && saved?.project && saved?.pat) {
-        doSync(saved)
-        return
-      }
-    } catch { /* fall through */ }
-    setSyncAuthErr(undefined)
-    setShowSync(true)
+  // ปุ่ม Sync ทั้งหมดย้ายไปอยู่ที่แถบหัว (HeaderSyncButton) — ที่นี่ใช้ตั้งค่า ADO ตอนกด ↻ รายแถวแล้วยังไม่มี PAT
+  function handleConfigSaved() {
+    setShowSync(false); setSyncAuthErr(undefined); setSyncErrMsg(null)
+    setSyncMsg('บันทึกการตั้งค่า ADO แล้ว — กด ↻ ที่แถวเดิมอีกครั้ง หรือกด Sync ADO ที่แถบด้านบน')
   }
 
-  async function handleSync(cfg: AzureDevOpsConfig) {
-    setShowSync(false); setSyncAuthErr(undefined); setSyncErrMsg(null)
-    await doSync(cfg)
-  }
+  // Sync ทั้งหมดจากแถบหัวเสร็จ → โหลดข้อมูลใหม่
+  useOnEpicsSynced(() => { load() })
 
   // ── Sort ──────────────────────────────────────────────────────────────────────
   function handleSort(field: SortField) {
@@ -1398,11 +1280,6 @@ export default function EpicView() {
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-200 dark:bg-slate-600 text-gray-700 dark:text-slate-200 text-xs font-medium hover:bg-gray-300 dark:hover:bg-slate-500 transition-colors disabled:opacity-50">
               <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
             </button>
-            <button onClick={handleSyncClick} disabled={syncing}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition-colors disabled:opacity-60">
-              {syncing ? <Loader2 size={12} className="animate-spin" /> : <CloudDownload size={12} />}
-              Sync ADO
-            </button>
           </div>
         </div>
 
@@ -1601,7 +1478,7 @@ export default function EpicView() {
       {/* Sync modal */}
       {showSync && (
         <AdoConfigModal
-          onSync={handleSync}
+          onSync={handleConfigSaved}
           onClose={() => { setShowSync(false); setSyncAuthErr(undefined) }}
           initialError={syncAuthErr}
         />

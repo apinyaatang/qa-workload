@@ -4,6 +4,7 @@ import { epicDb } from '../../lib/epicDb'
 import { isDeployedTabEpic } from '../../utils/epicMapping'
 import type { Epic } from '../../types/epic'
 import GoliveMonthly from './GoliveMonthly'
+import { useOnEpicsSynced } from '../../lib/syncEvents'
 import ReadyBeforeTarget from './ReadyBeforeTarget'
 
 type Tab = 'golive' | 'ready'
@@ -18,6 +19,8 @@ export default function SummaryReport() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('golive')
+  const [reloadKey, setReloadKey] = useState(0)
+  useOnEpicsSynced(() => setReloadKey(k => k + 1))
 
   useEffect(() => {
     let cancelled = false
@@ -26,7 +29,7 @@ export default function SummaryReport() {
       .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : 'โหลดข้อมูลไม่สำเร็จ') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [reloadKey])
 
   const deployed = useMemo(() => all.filter(isDeployedTabEpic), [all])
 
