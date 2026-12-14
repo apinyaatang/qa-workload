@@ -3,7 +3,27 @@
 //   2) Workload สัปดาห์นี้: Epic ที่ช่วงเทส (Test Date → UAT/Target) คาบเกี่ยวจันทร์–ศุกร์
 //      และงานที่ยังต้องเทส = ทั้งหมด − Done − Waiting confirm
 import type { Epic } from '../types/epic'
-import { epicStageCounts, countsFromStates } from './projectProgress'
+import { epicStageCounts, countsFromStates, type StageCounts } from './projectProgress'
+
+/** Team Dashboard: งานที่ Archieved (Deploy แล้ว) นับเป็น Test Done และอยู่ใน Total ด้วย */
+function withArchived(c: StageCounts, archived: number): StageCounts {
+  return { ...c, total: c.total + archived, done: c.done + archived }
+}
+export function teamCounts(e: Epic): StageCounts | null {
+  const c = epicStageCounts(e)
+  if (!c) return null
+  const archived = e.stateCounts ? Number(e.stateCounts['Archieved'] ?? 0) : (e.archivedCount ?? 0)
+  return withArchived(c, archived)
+}
+export function teamPrevCounts(p: PrevCounts | undefined): { done: number; total: number } | null {
+  if (!p) return null
+  if (p.stateCounts) {
+    const c = withArchived(countsFromStates(p.stateCounts), Number(p.stateCounts['Archieved'] ?? 0))
+    return { done: c.done, total: c.total }
+  }
+  if (p.waitDeployCount == null || p.itemsTotal == null) return null
+  return { done: p.waitDeployCount, total: p.itemsTotal }
+}
 
 export interface PrevCounts {
   itemsTotal: number | null
@@ -70,15 +90,14 @@ export function buildOwnerRows(epics: Epic[], prev: Map<number, PrevCounts>, tod
   for (const [owner, list] of byOwner) {
     let doneToday = 0, doneYesterday = 0, totalToday = 0, totalYesterday = 0
     for (const e of list) {
-      const c = epicStageCounts(e)
+      const c = teamCounts(e)
       if (!c) continue
       doneToday += c.done
       totalToday += c.total
       // Epic ที่ยังไม่มีประวัติก่อนวันนี้ (เพิ่งเข้ามา) ถือว่าไม่ขยับ — ไม่นับเป็นงานที่ Done เพิ่ม
-      const p = prev.get(e.epicNo)
-      const pc = p?.stateCounts ? countsFromStates(p.stateCounts) : null
-      doneYesterday += pc?.done ?? p?.waitDeployCount ?? c.done
-      totalYesterday += pc?.total ?? p?.itemsTotal ?? c.total
+      const pc = teamPrevCounts(prev.get(e.epicNo))
+      doneYesterday += pc?.done ?? c.done
+      totalYesterday += pc?.total ?? c.total
     }
     const weekEpics = list.filter(e => isTestingThisWeek(e, todayIso))
     rows.push({

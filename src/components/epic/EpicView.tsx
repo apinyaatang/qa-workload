@@ -813,7 +813,7 @@ function EpicTable({ rows, savingIds, employees, testLeadOptions, testerFlags, s
 type Tab = 'table' | 'gantt' | 'deployed' | 'delayplan' | 'noplan' | 'unassigned'
 
 export default function EpicView() {
-  const { employees, publicHolidays, epicInitialTester, setEpicInitialTester } = useApp()
+  const { employees, publicHolidays, epicInitialTester, setEpicInitialTester, epicInitialOwner, setEpicInitialOwner } = useApp()
   const holidaySet = useMemo(() => new Set<string>(publicHolidays.map((h: any) => h.date ?? h)), [publicHolidays])
   const activeEmployees = useMemo(() =>
     employees
@@ -847,7 +847,8 @@ export default function EpicView() {
 
   // Filters
   const [search,            setSearch]            = useState('')
-  const [filterOwners,      setFilterOwners]      = useState<string[]>([])
+  // มาจากการกดชื่อคนในหน้า Team Dashboard → กรอง Test Owner
+  const [filterOwners,      setFilterOwners]      = useState<string[]>(() => epicInitialOwner ? [epicInitialOwner] : [])
   const [filterStates,      setFilterStates]      = useState<string[]>([])
   const [filterTestLeads,   setFilterTestLeads]   = useState<string[]>([])
   const [filterPms,         setFilterPms]         = useState<string[]>([])
@@ -887,6 +888,9 @@ export default function EpicView() {
   useEffect(() => {
     if (epicInitialTester) setEpicInitialTester(null)
   }, [epicInitialTester, setEpicInitialTester])
+  useEffect(() => {
+    if (epicInitialOwner) setEpicInitialOwner(null)
+  }, [epicInitialOwner, setEpicInitialOwner])
 
   const epicsRef      = useRef<Epic[]>([])
   const extraTasksRef = useRef<ExtraTask[]>([])

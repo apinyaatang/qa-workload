@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BarChart2, Loader2, AlertCircle, Search, ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
@@ -176,11 +176,13 @@ function EpicSummaryRow({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCo
 }
 
 /** มุมมองละเอียด: แถบ % ทั้ง 5 Stage ของแต่ละ Epic */
-function EpicDetail({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCountdown | null }) {
+function EpicDetail({ e, st, cd, focused = false }: { e: Epic; st?: Stagnation; cd?: TargetCountdown | null; focused?: boolean }) {
   const c = epicStageCounts(e)
   const p = c ? stagePercents(c) : null
   return (
-    <div className="rounded-lg border border-gray-100 dark:border-slate-700 bg-gray-50/60 dark:bg-slate-900/40 p-3 grid gap-2">
+    <div id={`pp-epic-${e.epicNo}`} className={`rounded-lg border p-3 grid gap-2 scroll-mt-24 transition-shadow ${focused
+      ? 'border-indigo-400 dark:border-indigo-400 ring-2 ring-indigo-400/60 bg-indigo-50/60 dark:bg-indigo-500/10'
+      : 'border-gray-100 dark:border-slate-700 bg-gray-50/60 dark:bg-slate-900/40'}`}>
       <div className="flex items-center gap-1.5 min-w-0 text-xs">
         <EpicLink e={e} />
         <TypeBadge type={e.itemType} />
@@ -199,9 +201,9 @@ function EpicDetail({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCountd
 
 const PREVIEW_LIMIT = 5
 
-function ProjectCard({ g, open, onToggle, stagnation, countdown, overdueCount }: {
+function ProjectCard({ g, open, onToggle, stagnation, countdown, overdueCount, focusEpic }: {
   g: ProjectGroup; open: boolean; onToggle: () => void; stagnation: Map<number, Stagnation>
-  countdown: Map<number, TargetCountdown | null>; overdueCount: number
+  countdown: Map<number, TargetCountdown | null>; overdueCount: number; focusEpic: number | null
 }) {
   const preview = g.epics.slice(0, PREVIEW_LIMIT)
   const more = g.epics.length - preview.length
@@ -237,7 +239,7 @@ function ProjectCard({ g, open, onToggle, stagnation, countdown, overdueCount }:
       {/* Body */}
       {open ? (
         <div className="p-4 grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-          {g.epics.map(e => <EpicDetail key={e.id} e={e} st={stagnation.get(e.epicNo)} cd={countdown.get(e.epicNo)} />)}
+          {g.epics.map(e => <EpicDetail key={e.id} e={e} st={stagnation.get(e.epicNo)} cd={countdown.get(e.epicNo)} focused={e.epicNo === focusEpic} />)}
         </div>
       ) : (
         <div className="flex-1 flex flex-col px-4 py-2">
@@ -367,7 +369,11 @@ function DetailModal({ kind, epics, stagnation, onClose }: {
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 export default function ProjectProgressBoard() {
-  const { publicHolidays } = useApp()
+  const { publicHolidays, progressFocusEpic, setProgressFocusEpic } = useApp()
+  // มาจากการกด Epic ในหน้า Team Dashboard → กางการ์ด Project + ไฮไลต์ Epic
+  const [focusEpic, setFocusEpic] = useState<number | null>(() => progressFocusEpic)
+  const initialFocus = useRef(progressFocusEpic)
+  useEffect(() => { if (progressFocusEpic != null) setProgressFocusEpic(null) }, [progressFocusEpic, setProgressFocusEpic])
   const holidaySet = useMemo(() => new Set<string>(publicHolidays.map(h => h.date)), [publicHolidays])
   const [allEpics, setEpics] = useState<Epic[]>([])
   const [history, setHistory] = useState<ProgressSnapshot[]>([])
@@ -388,13 +394,29 @@ export default function ProjectProgressBoard() {
     Promise.all([epicDb.getAll(), epicDb.getProgressHistory().catch(() => [] as ProgressSnapshot[])])
       .then(([all, hist]) => {
         if (cancelled) return
-        setEpics(all.filter(isEpicTableEpic)); setHistory(hist); setError(null)
+        const list = all.filter(isEpicTableEpic)
+        setEpics(list); setHistory(hist); setError(null)
+        if (initialFocus.current != null) {
+          const fe = list.find(x => x.epicNo === initialFocus.current)
+          initialFocus.current = null
+          if (fe) setOpen(prev => new Set(prev).add(fe.project || '(ไม่มี Area Path)'))
+        }
       })
       .catch((err: unknown) => { if (!cancelled) setError(err instanceof Error ? err.message : 'ไม่สามารถโหลดข้อมูลได้') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [reloadKey])
   const load = () => { setLoading(true); setReloadKey(k => k + 1) }
+
+  // เลื่อนไปที่ Epic ที่เลือกจาก Team Dashboard แล้วเลิกไฮไลต์หลัง 4 วินาที
+  useEffect(() => {
+    if (focusEpic == null || loading) return
+    if (!document.getElementById(`pp-epic-${focusEpic}`)) return
+    // รอ layout ของการ์ดที่เพิ่งกางให้นิ่งก่อนค่อยเลื่อน
+    const s = setTimeout(() => document.getElementById(`pp-epic-${focusEpic}`)?.scrollIntoView({ block: 'center' }), 300)
+    const t = setTimeout(() => setFocusEpic(null), 5000)
+    return () => { clearTimeout(s); clearTimeout(t) }
+  }, [focusEpic, loading, open])
   useOnEpicsSynced(load)
 
   const stagnationAll = useMemo(() => {
@@ -546,7 +568,7 @@ export default function ProjectProgressBoard() {
         ) : (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
             {filtered.map(g => (
-              <ProjectCard key={g.project} g={g} open={open.has(g.project)} onToggle={() => toggle(g.project)} stagnation={stagnation} countdown={countdown} overdueCount={g.overdueCount} />
+              <ProjectCard key={g.project} g={g} open={open.has(g.project)} onToggle={() => toggle(g.project)} stagnation={stagnation} countdown={countdown} overdueCount={g.overdueCount} focusEpic={focusEpic} />
             ))}
           </div>
         )

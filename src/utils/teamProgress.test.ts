@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { weekRange, isTestingThisWeek, remainingToTest, buildOwnerRows } from './teamProgress'
+import { weekRange, isTestingThisWeek, remainingToTest, buildOwnerRows, teamCounts } from './teamProgress'
 import type { Epic } from '../types/epic'
 
 const epic = (o: Partial<Epic>): Epic => ({
@@ -48,5 +48,19 @@ describe('buildOwnerRows', () => {
     expect(r.donePctYesterday).toBe(25)
     expect(r.weekEpics.map(e => e.epicNo)).toEqual([1])
     expect(r.remainingThisWeek).toBe(5)
+  })
+})
+
+describe('Archieved นับเป็น Test Done (Team Dashboard)', () => {
+  const today = epic({ stateCounts: { 'Wait for deploy': 2, 'Archieved': 4, Testing: 4 } })
+  it('teamCounts รวม Archieved ใน done และ total', () => {
+    const c = teamCounts(today)!
+    expect(c.done).toBe(6); expect(c.total).toBe(10)
+  })
+  it('Wait for deploy → Archieved ไม่ทำให้ติดลบ', () => {
+    const prev = new Map([[1, { itemsTotal: 10, waitDeployCount: 6, stateCounts: { 'Wait for deploy': 6, Testing: 4 } }]])
+    const [r] = buildOwnerRows([today], prev, '2026-12-14')
+    expect(r.doneDelta).toBe(0)
+    expect(r.donePctToday).toBe(60); expect(r.donePctYesterday).toBe(60)
   })
 })

@@ -5,8 +5,8 @@ import { epicDb } from '../../lib/epicDb'
 import { useOnEpicsSynced } from '../../lib/syncEvents'
 import { isEpicTableEpic } from '../../utils/epicMapping'
 import { localIsoDate } from '../../utils/epicDateTone'
-import { previousWorkingDay } from '../../utils/projectProgress'
-import { buildOwnerRows, weekRange, testWindow, remainingToTest, isTestingThisWeek, type PrevCounts } from '../../utils/teamProgress'
+import { previousWorkingDay, targetCountdown } from '../../utils/projectProgress'
+import { buildOwnerRows, weekRange, testWindow, remainingToTest, isTestingThisWeek, teamCounts, teamPrevCounts, type PrevCounts } from '../../utils/teamProgress'
 import { ADO_CONFIG_KEY, type AzureDevOpsConfig, type Epic } from '../../types/epic'
 import StatCard from './StatCard'
 import { useApp } from '../../context/AppContext'
@@ -107,7 +107,9 @@ function PctMove({ today, prev }: { today: number | null; prev: number | null })
 }
 
 export default function TeamEpicProgress() {
-  const { employees, publicHolidays } = useApp()
+  const { employees, publicHolidays, setActiveView, setEpicInitialOwner, setProgressFocusEpic } = useApp()
+  const goOwner = (owner: string) => { setEpicInitialOwner(owner); setActiveView('epics') }
+  const goEpic = (epicNo: number) => { setProgressFocusEpic(epicNo); setActiveView('my-projects') }
   const [epics, setEpics] = useState<Epic[]>([])
   const [prev, setPrev] = useState<Map<number, PrevCounts & { syncedAt: string }>>(new Map())
   const [loading, setLoading] = useState(true)
@@ -118,10 +120,8 @@ export default function TeamEpicProgress() {
   useOnEpicsSynced(() => setReloadKey(k => k + 1))   // Sync ADO ที่แถบหัวเสร็จ → โหลดใหม่
   const [todayIso] = useState(() => localIsoDate(new Date()))
   // เทียบกับวันทำการก่อนหน้า (จันทร์ → ศุกร์, ข้ามวันหยุด)
-  const compareIso = useMemo(
-    () => previousWorkingDay(todayIso, new Set(publicHolidays.map(h => h.date))),
-    [todayIso, publicHolidays],
-  )
+  const holidaySet = useMemo(() => new Set(publicHolidays.map(h => h.date)), [publicHolidays])
+  const compareIso = useMemo(() => previousWorkingDay(todayIso, holidaySet), [todayIso, holidaySet])
   useEffect(() => {
     Promise.all([epicDb.getAll(), epicDb.getPreviousProgress(compareIso)])
       .then(([all, p]) => { setEpics(all.filter(isEpicTableEpic)); setPrev(p) })
@@ -228,8 +228,14 @@ export default function TeamEpicProgress() {
                     <tr onClick={() => toggle(r.owner)} className="cursor-pointer hover:bg-gray-50/60 dark:hover:bg-slate-700/40">
                       <td className="px-5 py-3 font-medium text-gray-900 dark:text-white">
                         <span className="inline-flex items-center gap-1.5">
-                          {isOpen ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
-                          {r.owner}
+                          <button type="button" onClick={ev => { ev.stopPropagation(); toggle(r.owner) }}
+                            className="rounded p-0.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700" title={isOpen ? 'ซ่อนรายการ Epic' : 'ดูรายการ Epic'}>
+                            {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          </button>
+                          <button type="button" onClick={ev => { ev.stopPropagation(); goOwner(r.owner) }}
+                            className="hover:underline hover:text-blue-600 dark:hover:text-blue-400 text-left" title="ดูใน Epic Table (กรอง Test Owner)">
+                            {r.owner}
+                          </button>
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums text-gray-600 dark:text-slate-300">{r.epics.length}</td>
@@ -247,7 +253,8 @@ export default function TeamEpicProgress() {
                               <tr>
                                 <th className="text-left font-medium py-1 w-[80px]">Epic No</th>
                                 <th className="text-left font-medium py-1">Epic</th>
-                                <th className="text-left font-medium py-1 w-[250px]">ช่วงเทส</th>
+                                <th className="text-left font-medium py-1 w-[210px]">ช่วงเทส</th>
+                                <th className="text-left font-medium py-1 w-[200px]">Target date</th>
                                 <th className="text-right font-medium py-1 w-[110px]">ยังต้องเทส</th>
                                 <th className="text-right font-medium py-1 w-[90px]">Done</th>
                                 <th className="text-right font-medium py-1 w-[110px]">เพิ่มจากเมื่อวาน</th>
@@ -255,26 +262,39 @@ export default function TeamEpicProgress() {
                             </thead>
                             <tbody>
                               {[...r.epics]
-                                .sort((a, b) => Number(isTestingThisWeek(b, todayIso)) - Number(isTestingThisWeek(a, todayIso)) || a.epicNo - b.epicNo)
+                                // Target date น้อยสุดขึ้นก่อน, ไม่มี Target อยู่ท้าย
+                                .sort((a, b) => (a.targetDate ?? '9999').localeCompare(b.targetDate ?? '9999') || a.epicNo - b.epicNo)
                                 .map(e => {
                                   const w = testWindow(e)
                                   const thisWeek = isTestingThisWeek(e, todayIso)
-                                  const p = prev.get(e.epicNo)
-                                  const done = e.waitDeployCount ?? 0
+                                  const c = teamCounts(e)
+                                  const pc = teamPrevCounts(prev.get(e.epicNo))
+                                  const cd = targetCountdown(e.targetDate, todayIso, holidaySet)
                                   const url = adoItemUrl(e.epicNo)
                                   return (
                                     <tr key={e.id} className="border-t border-gray-100 dark:border-slate-700/60">
                                       <td className="py-1.5 font-mono">
                                         {url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={ev => ev.stopPropagation()} className="text-blue-600 dark:text-blue-400 hover:underline">{e.epicNo}</a> : e.epicNo}
                                       </td>
-                                      <td className="py-1.5 pr-3 text-gray-700 dark:text-slate-200"><span className="block truncate max-w-[420px]" title={e.feature}>{e.feature || '—'}</span></td>
+                                      <td className="py-1.5 pr-3 text-gray-700 dark:text-slate-200">
+                                        <button type="button" onClick={() => goEpic(e.epicNo)} title="ดูใน Project Progress"
+                                          className="block truncate max-w-[380px] text-left hover:underline hover:text-blue-600 dark:hover:text-blue-400">{e.feature || '—'}</button>
+                                      </td>
                                       <td className="py-1.5 whitespace-nowrap">
                                         {w ? `${fmt(w.start)} – ${fmt(w.end)}` : '—'}
                                         {thisWeek && <span className="ml-1.5 rounded bg-indigo-100 dark:bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-700 dark:text-indigo-300">สัปดาห์นี้</span>}
                                       </td>
-                                      <td className="py-1.5 text-right tabular-nums">{e.itemsTotal == null ? '—' : remainingToTest(e)}</td>
-                                      <td className="py-1.5 text-right tabular-nums">{e.itemsTotal == null ? '—' : `${done} / ${e.itemsTotal}`}</td>
-                                      <td className="py-1.5 text-right tabular-nums"><Delta n={e.itemsTotal == null ? 0 : done - (p?.waitDeployCount ?? done)} /></td>
+                                      <td className="py-1.5 whitespace-nowrap tabular-nums">
+                                        {e.targetDate ? fmt(e.targetDate.slice(0, 10)) : '—'}
+                                        {cd?.status === 'overdue' && (
+                                          <span className="ml-1.5 rounded bg-red-50 dark:bg-red-500/15 px-1.5 py-0.5 text-[10px] font-medium text-red-600 dark:text-red-400">
+                                            {cd.workingDays > 0 ? `เลยมา ${cd.workingDays} วันทำการ` : 'เลยมาแล้ว'}
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="py-1.5 text-right tabular-nums">{c ? remainingToTest(e) : '—'}</td>
+                                      <td className="py-1.5 text-right tabular-nums">{c ? `${c.done} / ${c.total}` : '—'}</td>
+                                      <td className="py-1.5 text-right tabular-nums"><Delta n={c ? c.done - (pc?.done ?? c.done) : 0} /></td>
                                     </tr>
                                   )
                                 })}

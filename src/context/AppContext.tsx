@@ -25,6 +25,10 @@ interface AppContextType extends AppState {
   /** ชื่อ Test Owner ที่จะให้หน้า Epic กรองไว้ตอนเปิด — ตั้งจากหน้า Monitor and Assign */
   epicInitialTester: string | null
   setEpicInitialTester: (name: string | null) => void
+  epicInitialOwner: string | null                       // Team Dashboard → Epic Table กรอง Test Owner
+  setEpicInitialOwner: (name: string | null) => void
+  progressFocusEpic: number | null                      // Team Dashboard → Project Progress ไฮไลต์ Epic
+  setProgressFocusEpic: (epicNo: number | null) => void
   addTask: (task: Task) => void
   updateTask: (task: Task) => void
   refreshImport: (newTasks: Task[]) => void
@@ -65,6 +69,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null)
   const [selectedProjectId,  setSelectedProjectId]  = useState<string | null>(null)
   const [epicInitialTester,  setEpicInitialTester]  = useState<string | null>(null)
+  const [epicInitialOwner,   setEpicInitialOwner]   = useState<string | null>(null)
+  const [progressFocusEpic,  setProgressFocusEpic]  = useState<number | null>(null)
   const [isLoading,               setIsLoading]               = useState(isConfigured)
   const [dbError,                 setDbError]                 = useState<string | null>(null)
   const [isOnline,                setIsOnline]                = useState(isConfigured)
@@ -308,9 +314,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     <AppContext.Provider value={{
       employees, tasks, leaveRecords, publicHolidays,
       projects, importSessions,
-      selectedPeriod, activeView, selectedEmployeeId, selectedProjectId, epicInitialTester,
+      selectedPeriod, activeView, selectedEmployeeId, selectedProjectId, epicInitialTester, epicInitialOwner, progressFocusEpic,
       teamSummary, isLoading, dbError, isOnline,
-      setSelectedPeriod, setActiveView, setSelectedEmployeeId, setSelectedProjectId, setEpicInitialTester,
+      setSelectedPeriod, setActiveView, setSelectedEmployeeId, setSelectedProjectId, setEpicInitialTester, setEpicInitialOwner, setProgressFocusEpic,
       addTask, updateTask, refreshImport,
       addEmployee, updateEmployee, deleteEmployee,
       addProject, updateProject, deleteProject,
