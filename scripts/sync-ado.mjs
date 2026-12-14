@@ -163,6 +163,54 @@ function progressPercents(c) {
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
+// ── Epic Insight: ประวัติ State ─────────────────────────────────────────────
+// ⚠ ตรรกะเดียวกับ src/utils/stateHistory.ts (diffStateHistory) — แก้ต้องแก้ทั้งสองที่
+const STATE_HISTORY_RETENTION_DAYS = 183
+function diffStateHistory(current, open, scopeEpics, todayIso) {
+  const openByItem = new Map(open.map(r => [r.item_id, r]))
+  const inserts = [], closes = [], seen = new Set()
+  for (const c of current) {
+    seen.add(c.itemId)
+    const since = c.since && c.since <= todayIso ? c.since : todayIso
+    const o = openByItem.get(c.itemId)
+    if (o && o.state === c.state && o.epic_no === c.epicNo) continue
+    if (o) closes.push({ ...o, end_date: o.state !== c.state && since >= o.start_date ? since : todayIso })
+    inserts.push({ item_id: c.itemId, epic_no: c.epicNo, item_type: c.type, title: c.title, state: c.state, start_date: since, end_date: null })
+  }
+  for (const o of open) {
+    if (seen.has(o.item_id) || !scopeEpics.has(o.epic_no)) continue
+    closes.push({ ...o, end_date: todayIso })
+  }
+  return { inserts, closes }
+}
+async function saveStateHistory(current, scope) {
+  const today = new Date(Date.now() + BKK_OFFSET_MS).toISOString().slice(0, 10)
+  const open = []
+  for (let from = 0; ; from += 1000) {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/epic_item_state_history?select=id,item_id,epic_no,item_type,title,state,start_date,end_date&end_date=is.null&order=id.asc`, {
+      headers: { ...SB_HEADERS, Range: `${from}-${from + 999}` },
+    })
+    if (!r.ok) throw new Error(`read open rows ${r.status}`)
+    const rows = await r.json()
+    open.push(...rows)
+    if (rows.length < 1000) break
+  }
+  const { inserts, closes } = diffStateHistory(current, open, scope, today)
+  for (let i = 0; i < closes.length; i += 500) {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/epic_item_state_history?on_conflict=id`, {
+      method: 'POST', headers: { ...SB_HEADERS, Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(closes.slice(i, i + 500)),
+    })
+    if (!r.ok) throw new Error(`close rows ${r.status}: ${await r.text()}`)
+  }
+  for (let i = 0; i < inserts.length; i += 500) {
+    if (!(await sbPost('epic_item_state_history', inserts.slice(i, i + 500)))) throw new Error('insert rows failed')
+  }
+  const cut = new Date(Date.parse(today + 'T00:00:00Z') - STATE_HISTORY_RETENTION_DAYS * 86_400_000).toISOString().slice(0, 10)
+  await fetch(`${SUPABASE_URL}/rest/v1/epic_item_state_history?end_date=lt.${cut}`, { method: 'DELETE', headers: SB_HEADERS })
+  return { inserts: inserts.length, closes: closes.length }
+}
+
 async function main() {
   console.log(`[${new Date().toISOString()}] Starting ADO sync...`)
   const result = { inserted: 0, updated: 0, itemsTotal: 0, itemsUpdated: 0, errors: [] }
@@ -273,11 +321,12 @@ async function main() {
   )
   console.log(`Found ${itemIds.length} User Stories/Bugs`)
 
-  const itemDetails = await fetchItems(itemIds, ['System.State', 'System.Parent'])
+  const itemDetails = await fetchItems(itemIds, ['System.State', 'System.Parent', 'System.Title', 'System.WorkItemType', 'Microsoft.VSTS.Common.StateChangeDate'])
   result.itemsTotal = itemDetails.length
 
   // 6d. Count per epic
   const epicNosSet = new Set(epicNos)
+  const currentItems = []
   const counts = new Map()
   for (const epicNo of epicNos) counts.set(epicNo, { states: {}, total: 0, NEW: 0, DEV: 0, BA: 0, QA: 0, WC: 0, WFD: 0, archived: 0, totalAll: 0 })
 
@@ -287,6 +336,11 @@ async function main() {
     const parent = f['System.Parent']
     const epicNo = epicNosSet.has(parent) ? parent : featureParentMap.get(parent)
     if (!epicNo || !counts.has(epicNo)) continue
+    currentItems.push({
+      itemId: Number(item.id ?? f['System.Id']), epicNo, state,
+      since: adoDateToIso(f['Microsoft.VSTS.Common.StateChangeDate']),
+      type: f['System.WorkItemType'] ?? null, title: f['System.Title'] ?? null,
+    })
     const c = counts.get(epicNo)
     c.totalAll++
     c.states[state] = (c.states[state] ?? 0) + 1
@@ -333,6 +387,14 @@ async function main() {
   })
   if (!purge.ok) result.errors.push(`epic_progress purge failed: ${purge.status}`)
   console.log(`History: +${history.length} rows, purged rows older than ${PROGRESS_RETENTION_DAYS} days`)
+
+  // 6g. Epic Insight: ประวัติ State ของแต่ละงาน
+  try {
+    const sh = await saveStateHistory(currentItems, epicNosSet)
+    console.log(`State history: +${sh.inserts} opened, ${sh.closes} closed`)
+  } catch (e) {
+    result.errors.push(`state history: ${e.message}`)
+  }
 
   console.log(`Item counts updated: ${result.itemsUpdated} Epics (${result.itemsTotal} items)`)
   if (result.errors.length) console.error(`Errors (${result.errors.length}): ${result.errors.slice(0, 5).join('; ')}`)

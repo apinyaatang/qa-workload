@@ -1,4 +1,5 @@
 import { supabase, isConfigured } from './supabase'
+import { diffStateHistory, addDaysIso, STATE_HISTORY_RETENTION_DAYS, type CurrentItem, type StateRow } from '../utils/stateHistory'
 import { subtractWorkingDaysH } from '../utils/workingDayUtils'
 import type { ProgressSnapshot } from '../utils/projectProgress'
 import type { Epic, AzureDevOpsConfig } from '../types/epic'
@@ -201,6 +202,20 @@ export const epicDb = {
     return out
   },
 
+  /** Epic Insight: ประวัติ State ของงานทุกใบใน Epic (โหลดเมื่อกดปุ่ม Insight) */
+  async getItemStateHistory(epicNo: number): Promise<StateRow[]> {
+    if (!isConfigured) return []
+    const out: StateRow[] = []
+    for (let from = 0; from < 100_000; from += 1000) {
+      const { data, error } = await (supabase as any).from('epic_item_state_history')
+        .select('*').eq('epic_no', epicNo).order('id').range(from, from + 999)
+      if (error) throw new Error(`[epicDb/getItemStateHistory] ${error.message}`)
+      out.push(...(data ?? []))
+      if (!data || data.length < 1000) break
+    }
+    return out
+  },
+
   /** ประวัติจำนวนงานต่อ Stage ทุก Sync (เก็บ 30 วัน) — ใช้เช็ก Progress ไม่ขยับ */
   async getProgressHistory(): Promise<ProgressSnapshot[]> {
     const out: ProgressSnapshot[] = []
@@ -309,6 +324,34 @@ const WIQL_MAX = 20_000
  * @param onlyEpicNo ถ้าระบุ จะ Sync เฉพาะ Epic นั้น (ปุ่ม ↻ รายแถว) — ใช้ตรรกะเดียวกันทุกขั้น
  *                   และไม่กรองด้วย IterationPath เพราะ Epic อยู่ในตารางอยู่แล้ว
  */
+// ─── Epic Insight: บันทึกประวัติ State (เก็บเฉพาะตอนเปลี่ยน) ───────────────────
+const bkkTodayIso = () => new Date(Date.now() + BKK_OFFSET_MS).toISOString().slice(0, 10)
+const STATE_HISTORY_COLS = 'id, item_id, epic_no, item_type, title, state, start_date, end_date'
+
+async function saveStateHistory(current: CurrentItem[], scope: Set<number>, errors: string[]): Promise<void> {
+  const today = bkkTodayIso()
+  const open: StateRow[] = []
+  for (let from = 0; from < 500_000; from += 1000) {
+    const { data, error } = await (supabase as any).from('epic_item_state_history')
+      .select(STATE_HISTORY_COLS).is('end_date', null).order('id').range(from, from + 999)
+    if (error) { errors.push(`state history read: ${error.message}`); return }
+    open.push(...(data ?? []))
+    if (!data || data.length < 1000) break
+  }
+  const { inserts, closes } = diffStateHistory(current, open, scope, today)
+  for (let i = 0; i < closes.length; i += 500) {
+    const { error } = await (supabase as any).from('epic_item_state_history').upsert(closes.slice(i, i + 500), { onConflict: 'id' })
+    if (error) errors.push(`state history close: ${error.message}`)
+  }
+  for (let i = 0; i < inserts.length; i += 500) {
+    const { error } = await (supabase as any).from('epic_item_state_history').insert(inserts.slice(i, i + 500))
+    if (error) errors.push(`state history insert: ${error.message}`)
+  }
+  const cutoff = addDaysIso(today, -STATE_HISTORY_RETENTION_DAYS)
+  const { error: purgeErr } = await (supabase as any).from('epic_item_state_history').delete().lt('end_date', cutoff)
+  if (purgeErr) errors.push(`state history purge: ${purgeErr.message}`)
+}
+
 export async function syncEpicsFromAdo(
   config: AzureDevOpsConfig,
   holidays: Set<string> = new Set(),
@@ -517,7 +560,7 @@ export async function syncEpicsFromAdo(
       for (let i = 0; i < itemIds.length; i += BATCH) {
         const batchIds = itemIds.slice(i, i + BATCH).join(',')
         const r = await fetch(
-          `${apiBase}/wit/workitems?ids=${batchIds}&fields=System.State,System.Parent&api-version=7.0`,
+          `${apiBase}/wit/workitems?ids=${batchIds}&fields=System.State,System.Parent,System.Title,System.WorkItemType,Microsoft.VSTS.Common.StateChangeDate&api-version=7.0`,
           { headers: { Authorization: authHeader } },
         )
         if (r.ok) allItemDetails.push(...((await r.json()).value ?? []))
@@ -527,6 +570,7 @@ export async function syncEpicsFromAdo(
       // 6e. Count per epic
       type Counts = { states: Record<string, number>; total: number; NEW: number; DEV: number; BA: number; QA: number; WC: number; WFD: number; archived: number; totalAll: number }
       const epicNosSet = new Set(epicNos)
+      const currentItems: CurrentItem[] = []
       const counts = new Map<number, Counts>()
       for (const epicNo of epicNos) counts.set(epicNo, { states: {}, total: 0, NEW: 0, DEV: 0, BA: 0, QA: 0, WC: 0, WFD: 0, archived: 0, totalAll: 0 })
 
@@ -536,6 +580,11 @@ export async function syncEpicsFromAdo(
         const parent: number = f['System.Parent']
         const epicNo: number | undefined = epicNosSet.has(parent) ? parent : featureParentMap.get(parent)
         if (!epicNo || !counts.has(epicNo)) continue
+        currentItems.push({
+          itemId: Number(item.id ?? f['System.Id']), epicNo, state,
+          since: adoDateToIso(f['Microsoft.VSTS.Common.StateChangeDate']),
+          type: f['System.WorkItemType'] ?? null, title: f['System.Title'] ?? null,
+        })
         const c = counts.get(epicNo)!
         c.totalAll++
         c.states[state] = (c.states[state] ?? 0) + 1
@@ -594,6 +643,9 @@ export async function syncEpicsFromAdo(
       const cutoff = new Date(Date.now() - PROGRESS_RETENTION_DAYS * 86_400_000).toISOString()
       const { error: purgeErr } = await (supabase as any).from('epic_progress').delete().lt('synced_at', cutoff)
       if (purgeErr) result.errors.push(`epic_progress purge: ${purgeErr.message}`)
+
+      // 6h. Epic Insight: ประวัติ State ของแต่ละงาน
+      await saveStateHistory(currentItems, epicNosSet, result.errors)
     } catch (e: any) {
       result.errors.push(`Item counts sync: ${e.message}`)
     }

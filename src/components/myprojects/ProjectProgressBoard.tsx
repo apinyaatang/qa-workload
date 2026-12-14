@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BarChart2, Loader2, AlertCircle, Search, ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react'
+import EpicInsightModal from './EpicInsightModal'
+import { BarChart2, BarChart3, Loader2, AlertCircle, Search, ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { epicDb } from '../../lib/epicDb'
 import { MultiSelect } from '../epic/EpicView'
@@ -43,6 +44,18 @@ function adoItemUrl(epicNo: number): string | null {
 }
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
+
+/** เปิด Epic Insight — ส่งผ่าน context เพื่อไม่ต้องร้อย prop ผ่านทุกชั้น */
+const InsightCtx = createContext<(e: Epic) => void>(() => {})
+function InsightButton({ e }: { e: Epic }) {
+  const open = useContext(InsightCtx)
+  return (
+    <button type="button" onClick={ev => { ev.stopPropagation(); open(e) }} title="Epic Insight — งานอยู่ State ไหนนานเท่าไหร่"
+      className="inline-flex shrink-0 items-center gap-0.5 rounded border border-indigo-200 dark:border-indigo-500/40 px-1 py-px text-[10px] font-medium text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/15">
+      <BarChart3 size={11} />Insight
+    </button>
+  )
+}
 
 function PartialArchivedMark({ count }: { count?: number }) {
   return (
@@ -166,6 +179,7 @@ function EpicSummaryRow({ e, st, cd }: { e: Epic; st?: Stagnation; cd?: TargetCo
       <span className="flex min-w-0 items-center gap-1.5">
         <TypeBadge type={e.itemType} className="max-w-[96px]" />
         <span className="truncate text-gray-700 dark:text-slate-200" title={e.feature}>{e.feature || '—'}</span>
+        <InsightButton e={e} />
       </span>
       <span className="flex items-center justify-end gap-1"><EpicMarks e={e} st={st} /></span>
       <span><TargetBadge e={e} cd={cd} compact /></span>
@@ -188,6 +202,7 @@ function EpicDetail({ e, st, cd, focused = false }: { e: Epic; st?: Stagnation; 
         <TypeBadge type={e.itemType} />
         <span className="truncate font-medium text-gray-800 dark:text-slate-100" title={e.feature}>{e.feature || '—'}</span>
         <EpicMarks e={e} st={st} />
+        <InsightButton e={e} />
         <span className="ml-auto shrink-0 text-gray-400 dark:text-slate-500">{c ? `${c.total} งาน` : 'ยังไม่ Sync'}</span>
       </div>
       <div className="flex items-center gap-2 text-[11px]">
@@ -386,6 +401,7 @@ export default function ProjectProgressBoard() {
   const [targetTo, setTargetTo] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [detail, setDetail] = useState<DetailKind | null>(null)
+  const [insightEpic, setInsightEpic] = useState<Epic | null>(null)
 
   // reloadKey เพิ่มเมื่อกดปุ่มโหลดใหม่ → effect โหลดข้อมูลรอบใหม่
   const [reloadKey, setReloadKey] = useState(0)
@@ -490,6 +506,7 @@ export default function ProjectProgressBoard() {
   const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
   return (
+    <InsightCtx.Provider value={setInsightEpic}>
     <div className="space-y-4">
       {/* Toolbar */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -574,6 +591,8 @@ export default function ProjectProgressBoard() {
         )
       )}
       {detail && <DetailModal kind={detail} epics={epics} stagnation={stagnation} onClose={() => setDetail(null)} />}
+      {insightEpic && <EpicInsightModal epic={insightEpic} onClose={() => setInsightEpic(null)} />}
     </div>
+    </InsightCtx.Provider>
   )
 }
