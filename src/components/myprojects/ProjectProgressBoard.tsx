@@ -323,14 +323,14 @@ function DetailModal({ kind, epics, stagnation, onClose }: {
                 {stripBuzzebees(project) || project} <span className="font-normal text-gray-400 dark:text-slate-500">· {list.length} Epic</span>
               </h3>
               <div className="overflow-x-auto rounded-lg border border-gray-100 dark:border-slate-700">
-                <table className="w-full min-w-[860px] table-fixed text-xs">
+                <table className="w-full min-w-[900px] table-fixed text-xs">
                   <thead className="bg-gray-50 dark:bg-slate-900/50 text-gray-500 dark:text-slate-400">
                     <tr>
-                      <th className="text-left font-medium px-3 py-2 w-[80px]">Epic No</th>
-                      <th className="text-left font-medium px-3 py-2">Epic</th>
-                      <th className="text-right font-medium px-3 py-2 w-[56px]">งาน</th>
-                      {STAGES.map(st => <th key={st.key} className="text-right font-medium px-2 py-2 w-[76px] whitespace-nowrap">{st.label}</th>)}
-                      <th className="text-left font-medium px-3 py-2 w-[200px]">{kind === 'partial' ? 'Deploy แล้ว' : 'ไม่ขยับ'}</th>
+                      <th className="text-left font-medium px-3 py-2 w-[80px] align-bottom">Epic No</th>
+                      <th className="text-left font-medium px-3 py-2 align-bottom">Epic</th>
+                      <th className="text-right font-medium px-3 py-2 w-[56px] align-bottom">งาน</th>
+                      {STAGES.map(st => <th key={st.key} className="text-right font-medium px-2 py-2 w-[84px] leading-tight align-bottom">{st.label}</th>)}
+                      <th className="text-left font-medium px-3 py-2 w-[170px] align-bottom">{kind === 'partial' ? 'Deploy แล้ว' : 'ไม่ขยับ'}</th>
                     </tr>
                   </thead>
                   <tbody>
