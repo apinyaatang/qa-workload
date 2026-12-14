@@ -166,12 +166,17 @@ export const epicDb = {
   /**
    * ค่า % ล่าสุดของแต่ละ Epic ก่อนวันนี้ (ตามเวลาท้องถิ่น) จาก epic_progress
    * ใช้แสดง Movement ▲▼– เทียบกับวันก่อนหน้า
+   * @param onOrBeforeIso ถ้าระบุ (YYYY-MM-DD) ใช้ค่าล่าสุดที่ Sync ภายในวันนั้นหรือก่อนหน้า แทน "ก่อนวันนี้"
    */
-  async getPreviousProgress(): Promise<Map<number, PrevProgress>> {
+  async getPreviousProgress(onOrBeforeIso?: string): Promise<Map<number, PrevProgress>> {
     const out = new Map<number, PrevProgress>()
     if (!isConfigured) return out
     const now = new Date()
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
+    let todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
+    if (onOrBeforeIso) {
+      const [y, m, d] = onOrBeforeIso.split('-').map(Number)
+      todayStart = new Date(y, m - 1, d + 1).toISOString()   // ก่อนเที่ยงคืนของวันถัดไป (เวลาท้องถิ่น)
+    }
     const PAGE = 1000
     for (let from = 0; from < 50_000; from += PAGE) {
       const { data, error } = await (supabase as any)

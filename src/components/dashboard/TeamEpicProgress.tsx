@@ -5,6 +5,7 @@ import { epicDb } from '../../lib/epicDb'
 import { useOnEpicsSynced } from '../../lib/syncEvents'
 import { isEpicTableEpic } from '../../utils/epicMapping'
 import { localIsoDate } from '../../utils/epicDateTone'
+import { previousWorkingDay } from '../../utils/projectProgress'
 import { buildOwnerRows, weekRange, testWindow, remainingToTest, isTestingThisWeek, type PrevCounts } from '../../utils/teamProgress'
 import { ADO_CONFIG_KEY, type AzureDevOpsConfig, type Epic } from '../../types/epic'
 import StatCard from './StatCard'
@@ -106,7 +107,7 @@ function PctMove({ today, prev }: { today: number | null; prev: number | null })
 }
 
 export default function TeamEpicProgress() {
-  const { employees } = useApp()
+  const { employees, publicHolidays } = useApp()
   const [epics, setEpics] = useState<Epic[]>([])
   const [prev, setPrev] = useState<Map<number, PrevCounts & { syncedAt: string }>>(new Map())
   const [loading, setLoading] = useState(true)
@@ -115,14 +116,19 @@ export default function TeamEpicProgress() {
 
   const [reloadKey, setReloadKey] = useState(0)
   useOnEpicsSynced(() => setReloadKey(k => k + 1))   // Sync ADO ที่แถบหัวเสร็จ → โหลดใหม่
+  const [todayIso] = useState(() => localIsoDate(new Date()))
+  // เทียบกับวันทำการก่อนหน้า (จันทร์ → ศุกร์, ข้ามวันหยุด)
+  const compareIso = useMemo(
+    () => previousWorkingDay(todayIso, new Set(publicHolidays.map(h => h.date))),
+    [todayIso, publicHolidays],
+  )
   useEffect(() => {
-    Promise.all([epicDb.getAll(), epicDb.getPreviousProgress()])
+    Promise.all([epicDb.getAll(), epicDb.getPreviousProgress(compareIso)])
       .then(([all, p]) => { setEpics(all.filter(isEpicTableEpic)); setPrev(p) })
       .catch(e => setError(e?.message ?? 'โหลดข้อมูล Epic ไม่สำเร็จ'))
       .finally(() => setLoading(false))
-  }, [reloadKey])
+  }, [reloadKey, compareIso])
 
-  const [todayIso] = useState(() => localIsoDate(new Date()))
   const { mon, fri } = weekRange(todayIso)
   const rows = useMemo(() => buildOwnerRows(epics, prev, todayIso), [epics, prev, todayIso])
   const prevSyncDate = useMemo(() => {
@@ -174,7 +180,7 @@ export default function TeamEpicProgress() {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold text-gray-800 dark:text-slate-100">Progress รายคน (Test Owner)</h2>
         <p className="text-xs text-gray-500 dark:text-slate-400">
-          สัปดาห์นี้ {fmt(mon)} – {fmt(fri)} · เทียบกับ Sync {prevSyncDate ? fmt(prevSyncDate) : '— (ยังไม่มีประวัติ)'}
+          สัปดาห์นี้ {fmt(mon)} – {fmt(fri)} · เทียบกับวันทำการก่อนหน้า {fmt(compareIso)} (ข้อมูล Sync {prevSyncDate ? fmt(prevSyncDate) : '— ยังไม่มีประวัติ'})
         </p>
       </div>
 

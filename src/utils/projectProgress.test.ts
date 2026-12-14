@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  stagePercents, epicStagnation, targetCountdown, countsFromStates, workingDaysBetween, hasPartialArchived, bkkDate,
+  stagePercents, epicStagnation, targetCountdown, countsFromStates, workingDaysBetween, previousWorkingDay, hasPartialArchived, bkkDate,
   type ProgressSnapshot, type StageCounts,
 } from './projectProgress'
 import type { Epic } from '../types/epic'
@@ -104,4 +104,13 @@ describe('countsFromStates (Work Progress Calculation)', () => {
   it('Development Reject อยู่ Waiting Confirm ไม่ใช่ Develop ค้าง', () => {
     expect(countsFromStates({ 'Development Reject': 2 })).toMatchObject({ waitConfirm: 2, dev: 0 })
   })
+})
+
+describe('previousWorkingDay', () => {
+  const none = new Set<string>()
+  it('จันทร์ → ศุกร์', () => expect(previousWorkingDay('2026-12-14', none)).toBe('2026-12-11'))
+  it('อังคาร → จันทร์', () => expect(previousWorkingDay('2026-12-15', none)).toBe('2026-12-14'))
+  it('ข้ามวันหยุด', () => expect(previousWorkingDay('2026-12-16', new Set(['2026-12-15']))).toBe('2026-12-14'))
+  it('จันทร์ที่ศุกร์เป็นวันหยุด → พฤหัส', () => expect(previousWorkingDay('2026-12-14', new Set(['2026-12-11']))).toBe('2026-12-10'))
+  it('วันอาทิตย์ → ศุกร์', () => expect(previousWorkingDay('2026-12-13', none)).toBe('2026-12-11'))
 })

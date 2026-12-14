@@ -168,6 +168,20 @@ export function workingDaysBetween(fromIso: string, toIso: string, holidays: Set
   return n
 }
 
+/** วันทำการก่อนหน้า todayIso — ข้ามเสาร์-อาทิตย์และวันหยุด (จันทร์ → ศุกร์) */
+export function previousWorkingDay(todayIso: string, holidays: Set<string>): string {
+  const d = new Date(todayIso + 'T00:00:00Z')
+  for (let guard = 0; guard < 60; guard++) {
+    d.setUTCDate(d.getUTCDate() - 1)
+    const dow = d.getUTCDay()
+    if (dow === 0 || dow === 6) continue
+    const iso = d.toISOString().slice(0, 10)
+    if (holidays.has(iso)) continue
+    return iso
+  }
+  return d.toISOString().slice(0, 10)
+}
+
 /**
  * Progress ของ Epic ไม่ขยับมากี่วันทำการ — คืน null ถ้ายังไม่ถึงเกณฑ์ / ไม่มีงาน / Done 100% แล้ว
  * @param history แถวประวัติของ Epic นี้ (ลำดับใดก็ได้)
