@@ -1,0 +1,30 @@
+name: Backfill state history (one-time)
+
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: 'ดึงย้อนหลังถึงวันที่ (YYYY-MM-DD)'
+        default: '2026-12-01'
+      dry_run:
+        description: 'ทดลอง ไม่เขียน DB (true/false)'
+        default: 'false'
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Backfill
+        env:
+          ADO_ORG_URL:       ${{ secrets.ADO_ORG_URL }}
+          ADO_PROJECT:       ${{ secrets.ADO_PROJECT }}
+          ADO_PAT:           ${{ secrets.ADO_PAT }}
+          SUPABASE_URL:      ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SINCE:             ${{ inputs.since }}
+          DRY_RUN:           ${{ inputs.dry_run }}
+        run: node scripts/backfill-state-history.mjs
