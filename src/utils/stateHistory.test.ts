@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { diffStateHistory, agingByState, trendByDay, daysInState, type StateRow } from './stateHistory'
+import { isEpicFinished, diffStateHistory, agingByState, trendByDay, daysInState, type StateRow } from './stateHistory'
 
 const none = new Set<string>()
 const row = (o: Partial<StateRow>): StateRow => ({
@@ -57,4 +57,12 @@ describe('trendByDay', () => {
     const r = t.states.indexOf('Ready'), s = t.states.indexOf('Testing')
     expect(t.counts[r]).toEqual([1, 0]); expect(t.counts[s]).toEqual([0, 1])
   })
+})
+
+describe('isEpicFinished', () => {
+  it('Deployed', () => expect(isEpicFinished('Deployed', 0, 5)).toBe(true))
+  it('Go-live Commercial', () => expect(isEpicFinished('Go-live Commercial', null, null)).toBe(true))
+  it('Archieved ครบ 100%', () => expect(isEpicFinished('Active', 5, 5)).toBe(true))
+  it('Archieved บางใบ', () => expect(isEpicFinished('Active', 3, 5)).toBe(false))
+  it('ไม่มีใบงาน', () => expect(isEpicFinished('Active', 0, 0)).toBe(false))
 })

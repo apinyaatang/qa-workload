@@ -5,6 +5,17 @@ import { workingDaysBetween } from './projectProgress'
 
 export const STATE_HISTORY_RETENTION_DAYS = 183   // ~6 เดือน
 
+/**
+ * Epic ที่จบแล้ว — Sync ไม่ต้องดึงใบงานอีก (ยกเว้นกด ↻ รายแถว)
+ * State = Deployed / Go-live Commercial หรือใบงานทุกใบเป็น Archieved (จากผล Sync ครั้งล่าสุด)
+ * ⚠ ซ้ำใน scripts/sync-ado.mjs (isEpicFinished)
+ */
+export const FINISHED_EPIC_STATES = new Set(['Deployed', 'Go-live Commercial'])
+export function isEpicFinished(state: string | null | undefined, archived: number | null | undefined, totalWithArchived: number | null | undefined): boolean {
+  if (state && FINISHED_EPIC_STATES.has(state)) return true
+  return (archived ?? 0) > 0 && archived === totalWithArchived
+}
+
 export interface StateRow {
   id?: number
   item_id: number

@@ -40,7 +40,7 @@ export default function HeaderSyncButton() {
         ? ' ⚠️ ไม่พบ Epic ใน Azure DevOps (ตรวจ Project Name และ PAT)'
         : ` (พบทั้งหมด ${result.totalFromAdo}, ผ่าน filter ${result.total})`
       const delNote = result.deleted ? ` | ลบ ${result.deleted} Epic ที่ไม่มีใน ADO แล้ว (${result.deletedEpicNos.join(', ')})` : ''
-      setMsg(`Sync เสร็จ: เพิ่ม ${result.inserted} แถว, อัปเดต ${result.updated} แถว${delNote} | Item counts: ${result.itemsUpdated} Epics (${result.itemsTotal} items)${filterNote}${result.errors.length ? ` | error ${result.errors.length}: ${result.errors[0]}` : ''}`)
+      setMsg(`Sync เสร็จ: เพิ่ม ${result.inserted} แถว, อัปเดต ${result.updated} แถว${delNote} | Item counts: ${result.itemsUpdated} Epics (${result.itemsTotal} items)${result.finishedSkipped ? ` | ข้าม ${result.finishedSkipped} Epic ที่จบแล้ว` : ''}${filterNote}${result.errors.length ? ` | error ${result.errors.length}: ${result.errors[0]}` : ''}`)
       emitEpicsSynced()
     } catch (e: unknown) {
       const m = e instanceof Error ? e.message : String(e ?? '')

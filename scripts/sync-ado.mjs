@@ -166,6 +166,12 @@ function progressPercents(c) {
 // ── Epic Insight: ประวัติ State ─────────────────────────────────────────────
 // ⚠ ตรรกะเดียวกับ src/utils/stateHistory.ts (diffStateHistory) — แก้ต้องแก้ทั้งสองที่
 const STATE_HISTORY_RETENTION_DAYS = 183
+// ⚠ ตรงกับ src/utils/stateHistory.ts (isEpicFinished)
+const FINISHED_EPIC_STATES = new Set(['Deployed', 'Go-live Commercial'])
+function isEpicFinished(state, archived, totalWithArchived) {
+  if (state && FINISHED_EPIC_STATES.has(state)) return true
+  return (archived ?? 0) > 0 && archived === totalWithArchived
+}
 function diffStateHistory(current, open, scopeEpics, todayIso) {
   const openByItem = new Map(open.map(r => [r.item_id, r]))
   const inserts = [], closes = [], seen = new Set()
@@ -299,7 +305,26 @@ async function main() {
   console.log(`Epics: +${result.inserted} inserted, ~${result.updated} updated`)
 
   // Step 6: Sync User Story/Bug counts per Epic
-  const epicNos = filtered.map(item => item.fields?.['System.Id']).filter(Boolean)
+  // Epic ที่จบแล้ว (Deployed / Go-live Commercial / ใบงาน Archieved ครบ) ไม่ต้องดึงใบงาน
+  const archivedInfo = new Map()
+  for (let from = 0; ; from += 1000) {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/epics?select=epic_no,archived_count,items_total_with_archived&order=epic_no.asc`, {
+      headers: { ...SB_HEADERS, Range: `${from}-${from + 999}` },
+    })
+    if (!r.ok) break
+    const rows = await r.json()
+    for (const x of rows) archivedInfo.set(Number(x.epic_no), x)
+    if (rows.length < 1000) break
+  }
+  const finished = new Set()
+  for (const item of filtered) {
+    const no = item.fields?.['System.Id']
+    const ai = archivedInfo.get(no)
+    if (isEpicFinished(item.fields?.['System.State'], ai?.archived_count, ai?.items_total_with_archived)) finished.add(no)
+  }
+  const epicNos = filtered.map(item => item.fields?.['System.Id']).filter(n => n && !finished.has(n))
+  console.log(`Skip items of ${finished.size} finished Epics (Deployed / Go-live Commercial / all Archieved)`)
+  if (epicNos.length === 0) { console.log('No active Epics to fetch items for.'); return }
 
   // 6a. Features
   const featureIds = await wiql(
@@ -390,7 +415,7 @@ async function main() {
 
   // 6g. Epic Insight: ประวัติ State ของแต่ละงาน
   try {
-    const sh = await saveStateHistory(currentItems, epicNosSet)
+    const sh = await saveStateHistory(currentItems, new Set([...epicNos, ...finished]))
     console.log(`State history: +${sh.inserts} opened, ${sh.closes} closed`)
   } catch (e) {
     result.errors.push(`state history: ${e.message}`)

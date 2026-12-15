@@ -1,5 +1,5 @@
 import { supabase, isConfigured } from './supabase'
-import { diffStateHistory, addDaysIso, STATE_HISTORY_RETENTION_DAYS, type CurrentItem, type StateRow } from '../utils/stateHistory'
+import { diffStateHistory, isEpicFinished, addDaysIso, STATE_HISTORY_RETENTION_DAYS, type CurrentItem, type StateRow } from '../utils/stateHistory'
 import { subtractWorkingDaysH } from '../utils/workingDayUtils'
 import type { ProgressSnapshot } from '../utils/projectProgress'
 import type { Epic, AzureDevOpsConfig } from '../types/epic'
@@ -315,6 +315,7 @@ export interface SyncResult {
   itemsUpdated:   number   // epics whose item counts were saved
   deleted:        number   // epics removed from DB because they no longer exist in ADO
   deletedEpicNos: number[]
+  finishedSkipped: number  // Epic ที่จบแล้ว — ไม่ได้ดึงใบงาน
 }
 
 /** WIQL คืนได้สูงสุด 20,000 รายการ — ถ้าชนเพดาน ผลอาจไม่ครบ ห้ามใช้ตัดสินว่า Epic ถูกลบ */
@@ -362,7 +363,7 @@ export async function syncEpicsFromAdo(
   const authHeader = `Basic ${base64Pat}`
   const apiBase    = `${orgUrl.replace(/\/$/, '')}/${encodeURIComponent(project)}/_apis`
 
-  const result: SyncResult = { inserted: 0, updated: 0, skipped: 0, total: 0, totalFromAdo: 0, errors: [], samplePaths: [], itemsTotal: 0, itemsUpdated: 0, deleted: 0, deletedEpicNos: [] }
+  const result: SyncResult = { inserted: 0, updated: 0, skipped: 0, total: 0, totalFromAdo: 0, errors: [], samplePaths: [], itemsTotal: 0, itemsUpdated: 0, deleted: 0, deletedEpicNos: [], finishedSkipped: 0 }
 
   // ── Item bucket definitions ──────────────────────────────────────────────────
   const ITEM_BUCKET: Record<string, string> = {
@@ -511,7 +512,26 @@ export async function syncEpicsFromAdo(
   result.skipped = result.total - result.inserted - result.updated - result.errors.length
 
   // ── Step 6: Fetch and sync User Story / Bug counts ───────────────────────────
-  const epicNos = filtered.map(item => item.fields?.['System.Id'] as number).filter(Boolean)
+  const allEpicNos = filtered.map(item => item.fields?.['System.Id'] as number).filter(Boolean)
+  // Epic ที่จบแล้วไม่ต้องดึงใบงาน (↻ รายแถว = onlyEpicNo ดึงเสมอ)
+  const finished = new Set<number>()
+  if (onlyEpicNo == null) {
+    const archivedInfo = new Map<number, { a: number | null; t: number | null }>()
+    for (let from = 0; from < 50_000; from += 1000) {
+      const { data, error } = await (supabase as any).from('epics')
+        .select('epic_no, archived_count, items_total_with_archived').order('epic_no').range(from, from + 999)
+      if (error || !data) break
+      for (const r of data) archivedInfo.set(Number(r.epic_no), { a: r.archived_count, t: r.items_total_with_archived })
+      if (data.length < 1000) break
+    }
+    for (const item of filtered) {
+      const no = item.fields?.['System.Id'] as number
+      const ai = archivedInfo.get(no)
+      if (isEpicFinished(item.fields?.['System.State'], ai?.a, ai?.t)) finished.add(no)
+    }
+  }
+  result.finishedSkipped = finished.size
+  const epicNos = allEpicNos.filter(n => !finished.has(n))
   if (epicNos.length > 0) {
     try {
       // 6a. Get features under these epics
@@ -645,7 +665,8 @@ export async function syncEpicsFromAdo(
       if (purgeErr) result.errors.push(`epic_progress purge: ${purgeErr.message}`)
 
       // 6h. Epic Insight: ประวัติ State ของแต่ละงาน
-      await saveStateHistory(currentItems, epicNosSet, result.errors)
+      // รวม Epic ที่จบแล้วใน scope → ช่วง State ที่ยังเปิดค้างจะถูกปิด
+      await saveStateHistory(currentItems, new Set([...epicNos, ...finished]), result.errors)
     } catch (e: any) {
       result.errors.push(`Item counts sync: ${e.message}`)
     }
