@@ -12,6 +12,8 @@ const { ADO_ORG_URL, ADO_PROJECT, ADO_PAT, SUPABASE_ANON_KEY } = process.env
 const SUPABASE_URL = (process.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '')
 const SINCE = (process.env.SINCE || '2026-12-01').trim()
 const DRY_RUN = process.env.DRY_RUN === 'true'
+// ระบุ Area Path → ดึงทุก Epic (ทุก State) ใน Area Path นั้นจาก ADO แทนการเลือกตาม State
+const AREA_PATH = (process.env.AREA_PATH ?? '').trim()
 const EPIC_STATES = ['Requirement Gathering', 'Development', 'Wait for deployment', 'Test', 'UAT']
 if (!ADO_ORG_URL || !ADO_PROJECT || !ADO_PAT || !SUPABASE_URL || !SUPABASE_ANON_KEY) {
   console.error('Missing required env vars'); process.exit(1)
@@ -69,10 +71,16 @@ async function stateEvents(id) {
 }
 
 async function main() {
-  console.log(`Backfill state history since ${SINCE}${DRY_RUN ? ' (DRY RUN)' : ''}`)
-  const stateList = EPIC_STATES.map(s => `"${s}"`).join(',')
-  const epics = await sb('GET', `epics?select=epic_no&state=in.(${encodeURIComponent(stateList)})&limit=5000`)
-  const epicNos = epics.map(e => Number(e.epic_no))
+  console.log(`Backfill state history since ${SINCE}${AREA_PATH ? ` · Area Path ${AREA_PATH}` : ''}${DRY_RUN ? ' (DRY RUN)' : ''}`)
+  let epicNos
+  if (AREA_PATH) {
+    const area = AREA_PATH.startsWith('Buzzebees\\') ? AREA_PATH : `Buzzebees\\${AREA_PATH}`
+    epicNos = await wiql(`SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject]='Buzzebees' AND [System.WorkItemType]='Epic' AND [System.AreaPath] UNDER '${area.replace(/'/g, "''")}'`)
+  } else {
+    const stateList = EPIC_STATES.map(s => `"${s}"`).join(',')
+    const epics = await sb('GET', `epics?select=epic_no&state=in.(${encodeURIComponent(stateList)})&limit=5000`)
+    epicNos = epics.map(e => Number(e.epic_no))
+  }
   console.log(`Epics: ${epicNos.length}`)
   if (epicNos.length === 0) return
 

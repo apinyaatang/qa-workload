@@ -6,6 +6,9 @@ on:
       since:
         description: 'ดึงย้อนหลังถึงวันที่ (YYYY-MM-DD)'
         default: '2026-12-01'
+      area_path:
+        description: 'Area Path (ว่าง = Epic ที่ Active ทุกโปรเจค) เช่น Project\\Unilever White Label (ULP)'
+        default: ''
       dry_run:
         description: 'ทดลอง ไม่เขียน DB (true/false)'
         default: 'false'
@@ -27,4 +30,5 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           SINCE:             ${{ inputs.since }}
           DRY_RUN:           ${{ inputs.dry_run }}
+          AREA_PATH:         ${{ inputs.area_path }}
         run: node scripts/backfill-state-history.mjs
