@@ -402,16 +402,22 @@ export default function ProjectProgressBoard() {
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [detail, setDetail] = useState<DetailKind | null>(null)
   const [insightEpic, setInsightEpic] = useState<Epic | null>(null)
+  const [historyLoading, setHistoryLoading] = useState(false)
 
   // reloadKey เพิ่มเมื่อกดปุ่มโหลดใหม่ → effect โหลดข้อมูลรอบใหม่
   const [reloadKey, setReloadKey] = useState(0)
   useEffect(() => {
     let cancelled = false
-    Promise.all([epicDb.getAll(), epicDb.getProgressHistory().catch(() => [] as ProgressSnapshot[])])
-      .then(([all, hist]) => {
+    // แสดงการ์ดทันทีที่ได้ Epic แล้วค่อยโหลดประวัติ (ใช้แค่เครื่องหมาย ⏸ ไม่ขยับ) ตามมาทีหลัง
+    epicDb.getAll()
+      .then(all => {
         if (cancelled) return
         const list = all.filter(isEpicTableEpic)
-        setEpics(list); setHistory(hist); setError(null)
+        setEpics(list); setError(null)
+        setHistoryLoading(true)
+        epicDb.getProgressHistory(list.map(e => e.epicNo))
+          .catch(() => [] as ProgressSnapshot[])
+          .then(hist => { if (!cancelled) { setHistory(hist); setHistoryLoading(false) } })
         if (initialFocus.current != null) {
           const fe = list.find(x => x.epicNo === initialFocus.current)
           initialFocus.current = null
@@ -513,7 +519,7 @@ export default function ProjectProgressBoard() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-slate-400">
           {DIST.map(d => <span key={d.key} className="inline-flex items-center gap-1.5"><i className={`inline-block w-2.5 h-2.5 rounded-sm ${d.bar}`} />{d.label}</span>)}
           <span className="inline-flex items-center gap-1"><b className="text-red-600 dark:text-red-400">!</b> {PARTIAL_ARCHIVED_TIP}</span>
-          <span className="inline-flex items-center gap-1"><b className="text-yellow-500 dark:text-yellow-400">⏸</b> ไม่ขยับ ≥ 2 วันทำการ</span>
+          <span className="inline-flex items-center gap-1"><b className="text-yellow-500 dark:text-yellow-400">⏸</b> ไม่ขยับ ≥ 2 วันทำการ{historyLoading && <Loader2 size={11} className="animate-spin text-slate-400" aria-label="กำลังโหลดประวัติ" />}</span>
         </div>
         <div className="flex items-center gap-2">
           <div className="relative w-60">

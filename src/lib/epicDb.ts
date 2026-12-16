@@ -217,30 +217,51 @@ export const epicDb = {
   },
 
   /** ประวัติจำนวนงานต่อ Stage ทุก Sync (เก็บ 30 วัน) — ใช้เช็ก Progress ไม่ขยับ */
-  async getProgressHistory(): Promise<ProgressSnapshot[]> {
-    const out: ProgressSnapshot[] = []
-    if (!isConfigured) return out
+  /**
+   * ประวัติ % ของ Epic (epic_progress) — ส่ง epicNos เพื่อดึงเฉพาะ Epic ที่ต้องใช้
+   * ดึงเฉพาะคอลัมน์ที่ใช้ และโหลดหลายหน้าพร้อมกัน (ข้อมูลมีหลายหมื่นแถว)
+   */
+  async getProgressHistory(epicNos?: number[]): Promise<ProgressSnapshot[]> {
+    if (!isConfigured) return []
+    if (epicNos && epicNos.length === 0) return []
+    const COLS = 'epic_no,synced_at,items_total,new_count,dev_count,ba_count,qa_count,wait_confirm_count,wait_deploy_count,state_counts'
     const PAGE = 1000
     const num = (v: unknown) => (v != null ? Number(v) : null)
-    for (let from = 0; from < 100_000; from += PAGE) {
-      const { data, error } = await (supabase as any)
-        .from('epic_progress')
-        .select('*')
-        .order('synced_at', { ascending: false })
-        .range(from, from + PAGE - 1)
-      if (error) throw new Error(`[epicDb/getProgressHistory] ${error.message}`)
-      for (const r of data ?? []) {
-        out.push({
-          epicNo: Number(r.epic_no), syncedAt: r.synced_at,
-          itemsTotal: num(r.items_total), newCount: num(r.new_count), devCount: num(r.dev_count),
-          baCount: num(r.ba_count), qaCount: num(r.qa_count),
-          waitConfirmCount: num(r.wait_confirm_count), waitDeployCount: num(r.wait_deploy_count),
-          stateCounts: r.state_counts ?? null,
-        })
-      }
-      if (!data || data.length < PAGE) break
+    const toSnap = (r: any): ProgressSnapshot => ({
+      epicNo: Number(r.epic_no), syncedAt: r.synced_at,
+      itemsTotal: num(r.items_total), newCount: num(r.new_count), devCount: num(r.dev_count),
+      baCount: num(r.ba_count), qaCount: num(r.qa_count),
+      waitConfirmCount: num(r.wait_confirm_count), waitDeployCount: num(r.wait_deploy_count),
+      stateCounts: r.state_counts ?? null,
+    })
+    // แบ่ง epicNos เป็นชุด (กัน URL ยาวเกิน) — ไม่ส่ง = ทุก Epic
+    const idChunks: (number[] | null)[] = []
+    if (epicNos) for (let i = 0; i < epicNos.length; i += 150) idChunks.push(epicNos.slice(i, i + 150))
+    else idChunks.push(null)
+
+    const query = (ids: number[] | null, from: number, withCount: boolean) => {
+      let q = (supabase as any).from('epic_progress').select(COLS, withCount ? { count: 'exact' } : undefined)
+      if (ids) q = q.in('epic_no', ids)
+      return q.order('synced_at', { ascending: false }).order('epic_no', { ascending: true }).range(from, from + PAGE - 1)
     }
-    return out
+    const loadChunk = async (ids: number[] | null): Promise<ProgressSnapshot[]> => {
+      const first = await query(ids, 0, true)
+      if (first.error) throw new Error(`[epicDb/getProgressHistory] ${first.error.message}`)
+      const rows: any[] = [...(first.data ?? [])]
+      const total: number = first.count ?? rows.length
+      const offsets: number[] = []
+      for (let from = PAGE; from < Math.min(total, 200_000); from += PAGE) offsets.push(from)
+      // โหลดหน้าที่เหลือพร้อมกันทีละ 6 หน้า
+      for (let i = 0; i < offsets.length; i += 6) {
+        const res = await Promise.all(offsets.slice(i, i + 6).map(f => query(ids, f, false)))
+        for (const r of res) {
+          if (r.error) throw new Error(`[epicDb/getProgressHistory] ${r.error.message}`)
+          rows.push(...(r.data ?? []))
+        }
+      }
+      return rows.map(toSnap)
+    }
+    return (await Promise.all(idChunks.map(loadChunk))).flat()
   },
 
   async updateFieldsChecked(
