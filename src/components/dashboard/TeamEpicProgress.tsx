@@ -123,8 +123,13 @@ export default function TeamEpicProgress() {
   const holidaySet = useMemo(() => new Set(publicHolidays.map(h => h.date)), [publicHolidays])
   const compareIso = useMemo(() => previousWorkingDay(todayIso, holidaySet), [todayIso, holidaySet])
   useEffect(() => {
-    Promise.all([epicDb.getAll(), epicDb.getPreviousProgress(compareIso)])
-      .then(([all, p]) => { setEpics(all.filter(isEpicTableEpic)); setPrev(p) })
+    // โหลด Epic ก่อน แล้วดึงค่าเทียบเฉพาะ Epic ที่แสดงในหน้านี้
+    epicDb.getAll()
+      .then(async all => {
+        const list = all.filter(isEpicTableEpic)
+        const p = await epicDb.getPreviousProgress(compareIso, list.map(e => e.epicNo))
+        setEpics(list); setPrev(p)
+      })
       .catch(e => setError(e?.message ?? 'โหลดข้อมูล Epic ไม่สำเร็จ'))
       .finally(() => setLoading(false))
   }, [reloadKey, compareIso])

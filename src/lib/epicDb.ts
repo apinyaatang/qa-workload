@@ -114,6 +114,36 @@ export interface PrevProgress {
 
 // ─── DB service ────────────────────────────────────────────────────────────────
 
+/**
+ * ดึงทุกแถวของ query แบบแบ่งหน้า 1000 แถว โหลดหลายหน้าพร้อมกัน
+ * build(ids) ต้องคืน query ที่ select ด้วย { count: 'exact' } และ order ให้ลำดับคงที่
+ * ids: แบ่งเป็นชุดละ 150 (กัน URL ยาวเกิน) — null = ไม่กรอง epic_no
+ * ผลลัพธ์เรียงตาม order ของ query ภายในแต่ละชุด ids
+ */
+async function fetchAllParallel(build: (ids: number[] | null) => any, ids: number[] | null): Promise<any[]> {
+  const PAGE = 1000
+  const chunks: (number[] | null)[] = []
+  if (ids) for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150))
+  else chunks.push(null)
+  const loadChunk = async (c: number[] | null) => {
+    const first = await build(c).range(0, PAGE - 1)
+    if (first.error) throw new Error(`[epicDb] ${first.error.message}`)
+    const pages: any[][] = [first.data ?? []]
+    const total: number = first.count ?? pages[0].length
+    const offsets: number[] = []
+    for (let f = PAGE; f < Math.min(total, 200_000); f += PAGE) offsets.push(f)
+    for (let i = 0; i < offsets.length; i += 6) {
+      const res = await Promise.all(offsets.slice(i, i + 6).map(f => build(c).range(f, f + PAGE - 1)))
+      for (const r of res) {
+        if (r.error) throw new Error(`[epicDb] ${r.error.message}`)
+        pages.push(r.data ?? [])
+      }
+    }
+    return pages.flat()
+  }
+  return (await Promise.all(chunks.map(loadChunk))).flat()
+}
+
 export const epicDb = {
   async getAll(): Promise<Epic[]> {
     if (!isConfigured) return []
@@ -169,27 +199,31 @@ export const epicDb = {
    * ใช้แสดง Movement ▲▼– เทียบกับวันก่อนหน้า
    * @param onOrBeforeIso ถ้าระบุ (YYYY-MM-DD) ใช้ค่าล่าสุดที่ Sync ภายในวันนั้นหรือก่อนหน้า แทน "ก่อนวันนี้"
    */
-  async getPreviousProgress(onOrBeforeIso?: string): Promise<Map<number, PrevProgress>> {
+  async getPreviousProgress(onOrBeforeIso?: string, epicNos?: number[]): Promise<Map<number, PrevProgress>> {
     const out = new Map<number, PrevProgress>()
     if (!isConfigured) return out
+    if (epicNos && epicNos.length === 0) return out
     const now = new Date()
-    let todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
+    let cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     if (onOrBeforeIso) {
       const [y, m, d] = onOrBeforeIso.split('-').map(Number)
-      todayStart = new Date(y, m - 1, d + 1).toISOString()   // ก่อนเที่ยงคืนของวันถัดไป (เวลาท้องถิ่น)
+      cutoff = new Date(y, m - 1, d + 1)   // ก่อนเที่ยงคืนของวันถัดไป (เวลาท้องถิ่น)
     }
-    const PAGE = 1000
-    for (let from = 0; from < 50_000; from += PAGE) {
-      const { data, error } = await (supabase as any)
-        .from('epic_progress')
-        .select('epic_no, dev_percent, ba_percent, testing_percent, done_percent, items_total, wait_deploy_count, state_counts, synced_at')
-        .lt('synced_at', todayStart)
-        .order('synced_at', { ascending: false })
-        .range(from, from + PAGE - 1)
-      if (error || !data) break
-      for (const r of data) {
+    const num = (v: unknown) => (v != null ? Number(v) : null)
+    const COLS = 'epic_no, dev_percent, ba_percent, testing_percent, done_percent, items_total, wait_deploy_count, state_counts, synced_at'
+    // ค่าล่าสุดก่อน cutoff ของแต่ละ Epic — ไล่หาจากช่วงสั้นก่อน (ส่วนใหญ่ Sync ทุกวัน)
+    // แล้วค่อยขยายช่วงเฉพาะ Epic ที่ยังไม่เจอ แทนการไล่อ่านประวัติทั้ง 30 วัน
+    let pending: number[] | null = epicNos ? [...new Set(epicNos)] : null
+    for (const days of [1, 7, 31]) {
+      const from = new Date(cutoff.getTime() - days * 86_400_000).toISOString()
+      const rows = await fetchAllParallel(ids => {
+        let q = (supabase as any).from('epic_progress').select(COLS, { count: 'exact' })
+          .gte('synced_at', from).lt('synced_at', cutoff.toISOString())
+        if (ids) q = q.in('epic_no', ids)
+        return q.order('synced_at', { ascending: false }).order('epic_no', { ascending: true })
+      }, pending)
+      for (const r of rows) {
         if (out.has(r.epic_no)) continue
-        const num = (v: unknown) => (v != null ? Number(v) : null)
         out.set(r.epic_no, {
           devPercent: num(r.dev_percent), baPercent: num(r.ba_percent),
           testingPercent: num(r.testing_percent), donePercent: num(r.done_percent),
@@ -197,7 +231,25 @@ export const epicDb = {
           syncedAt: r.synced_at,
         })
       }
-      if (data.length < PAGE) break
+      if (!pending) break   // ไม่รู้รายการ Epic ล่วงหน้า → ใช้ช่วง 1 วันพอ ถ้าว่างค่อยขยาย
+      pending = pending.filter(n => !out.has(n))
+      if (pending.length === 0) break
+    }
+    if (!epicNos && out.size === 0) {
+      // ไม่มี Sync ในวันนั้นเลย → ขยายเป็น 31 วัน
+      const from = new Date(cutoff.getTime() - 31 * 86_400_000).toISOString()
+      const rows = await fetchAllParallel(() => (supabase as any).from('epic_progress').select(COLS, { count: 'exact' })
+        .gte('synced_at', from).lt('synced_at', cutoff.toISOString())
+        .order('synced_at', { ascending: false }).order('epic_no', { ascending: true }), null)
+      for (const r of rows) {
+        if (out.has(r.epic_no)) continue
+        out.set(r.epic_no, {
+          devPercent: num(r.dev_percent), baPercent: num(r.ba_percent),
+          testingPercent: num(r.testing_percent), donePercent: num(r.done_percent),
+          itemsTotal: num(r.items_total), waitDeployCount: num(r.wait_deploy_count), stateCounts: r.state_counts ?? null,
+          syncedAt: r.synced_at,
+        })
+      }
     }
     return out
   },
@@ -225,7 +277,6 @@ export const epicDb = {
     if (!isConfigured) return []
     if (epicNos && epicNos.length === 0) return []
     const COLS = 'epic_no,synced_at,items_total,new_count,dev_count,ba_count,qa_count,wait_confirm_count,wait_deploy_count,state_counts'
-    const PAGE = 1000
     const num = (v: unknown) => (v != null ? Number(v) : null)
     const toSnap = (r: any): ProgressSnapshot => ({
       epicNo: Number(r.epic_no), syncedAt: r.synced_at,
@@ -234,34 +285,12 @@ export const epicDb = {
       waitConfirmCount: num(r.wait_confirm_count), waitDeployCount: num(r.wait_deploy_count),
       stateCounts: r.state_counts ?? null,
     })
-    // แบ่ง epicNos เป็นชุด (กัน URL ยาวเกิน) — ไม่ส่ง = ทุก Epic
-    const idChunks: (number[] | null)[] = []
-    if (epicNos) for (let i = 0; i < epicNos.length; i += 150) idChunks.push(epicNos.slice(i, i + 150))
-    else idChunks.push(null)
-
-    const query = (ids: number[] | null, from: number, withCount: boolean) => {
-      let q = (supabase as any).from('epic_progress').select(COLS, withCount ? { count: 'exact' } : undefined)
+    const rows = await fetchAllParallel(ids => {
+      let q = (supabase as any).from('epic_progress').select(COLS, { count: 'exact' })
       if (ids) q = q.in('epic_no', ids)
-      return q.order('synced_at', { ascending: false }).order('epic_no', { ascending: true }).range(from, from + PAGE - 1)
-    }
-    const loadChunk = async (ids: number[] | null): Promise<ProgressSnapshot[]> => {
-      const first = await query(ids, 0, true)
-      if (first.error) throw new Error(`[epicDb/getProgressHistory] ${first.error.message}`)
-      const rows: any[] = [...(first.data ?? [])]
-      const total: number = first.count ?? rows.length
-      const offsets: number[] = []
-      for (let from = PAGE; from < Math.min(total, 200_000); from += PAGE) offsets.push(from)
-      // โหลดหน้าที่เหลือพร้อมกันทีละ 6 หน้า
-      for (let i = 0; i < offsets.length; i += 6) {
-        const res = await Promise.all(offsets.slice(i, i + 6).map(f => query(ids, f, false)))
-        for (const r of res) {
-          if (r.error) throw new Error(`[epicDb/getProgressHistory] ${r.error.message}`)
-          rows.push(...(r.data ?? []))
-        }
-      }
-      return rows.map(toSnap)
-    }
-    return (await Promise.all(idChunks.map(loadChunk))).flat()
+      return q.order('synced_at', { ascending: false }).order('epic_no', { ascending: true })
+    }, epicNos ?? null)
+    return rows.map(toSnap)
   },
 
   async updateFieldsChecked(
